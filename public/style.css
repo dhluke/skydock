@@ -90,6 +90,13 @@ main{padding:.8rem 1rem 3rem}
   .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
   .cols{grid-template-columns:1fr}
 }
+/* portrait tablets (~700-960px) header: row 1 = logo + mode badge + profile/auto-save pills, row 2 = all nav buttons */
+@media (min-width:700px) and (max-width:960px){
+  .top{gap:.5rem .6rem;padding-left:max(.8rem,env(safe-area-inset-left));padding-right:max(.8rem,env(safe-area-inset-right))}
+  .top .pillbox{order:0;width:auto;flex:0 1 auto;flex-wrap:nowrap}.top #btnProf{display:inline-block}.pill{max-width:min(300px,34vw)}.pill span:not(.pdot){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .top nav{order:5;flex:1 1 100%;width:100%;margin-left:0;flex-wrap:nowrap;gap:.4rem}
+  .top nav .btn{flex:1 1 0;min-width:0;padding:0 .4rem;font-size:.78rem;white-space:nowrap}
+}
 /* portrait tablets (~700-960px): five pads + Clear Portal no longer clip; Clear drops to its own full-width row */
 @media (min-width:700px) and (max-width:960px){
   .dock{flex-wrap:wrap;gap:.4rem .5rem;padding-left:max(.6rem,env(safe-area-inset-left));padding-right:max(.6rem,env(safe-area-inset-right))}
