@@ -13,6 +13,35 @@
 
 Pick **one** server option (Docker or Standalone). Hardware is only needed for Live mode.
 
+## Compatibility
+
+### Consoles & emulators (Pico W USB portal)
+
+| Platform | Status |
+|---|---|
+| **PlayStation 4 (PS4)** | ✅ Tested & working |
+| **PlayStation 5 (PS5)** | ✅ Tested & working (running PS4 Skylanders titles) |
+| **PlayStation 3 (PS3)** | 🟡 Expected compatible (standard USB portal HID). Community reports welcome. |
+| **Wii / Wii U** | 🟡 Expected compatible (standard USB portal HID). Community reports welcome. |
+| **PC emulators** (e.g. RPCS3, Cemu, Dolphin) | 🟡 Expected compatible when USB passthrough / HID is configured. Community reports welcome. |
+| **Xbox 360 / Xbox One / Series** | ❌ Not supported (Xbox portals require proprietary Microsoft security chips) |
+
+"Tested" means verified by the maintainers on real hardware. "Expected compatible" means untested: it should work because the portal uses the standard USB portal HID interface, but it has not been verified.
+
+### Control devices (Web UI)
+
+Any modern browser on the same local network can control the portal.
+
+| Device | Notes |
+|---|---|
+| **Phones & tablets** (iOS / iPadOS / Android) | Touch-friendly layout designed for couch use. Tip: use "Add to Home Screen" for an app-like experience. |
+| **Desktop / laptop** (Windows / macOS / Linux) | Chrome, Edge, Firefox, Safari. |
+| **Kiosk / wall-mounted touchscreen** | Supported. |
+
+### SkyDock Server host
+
+See **Requirements (summary)** above: Docker (`linux/amd64` and `linux/arm64`), or standalone Node.js 18+ on Windows, macOS and Linux.
+
 ## Prerequisites
 * Node.js 18+ (no required npm dependencies; optional `sharp` enables Settings → Upload Character Art: `npm install --omit=dev` in the app folder. For the Alpine container also add the musl binaries: `npm install --no-save --force @img/sharp-linuxmusl-x64@0.35.6 @img/sharp-libvips-linuxmusl-x64`, run once on the host that holds the files). Optional: Docker (Swarm for multi-node), Python 3.8+ (`scripts/configure-picow.py`, tests), a Raspberry Pi Pico W and a PC with USB.
 * Your own art + manifest: see `ART_ASSETS.md`. Your own NFC dumps (imported in the UI).
