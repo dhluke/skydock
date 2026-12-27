@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+* Portal slot labels use two lines (name, then always-visible `Lv X • Y gold`) so long names no longer hide level/gold.
+* Creation Crystals load into Player 1/2 (they are playable characters in Imaginators), never the passive Magic Item slot; loading with both player slots full needs an explicit replace.
+* Saved Imaginators: repeated saves update the existing record (portal binding now works in any slot, and a lost binding reuses the same-name record) instead of creating duplicates.
+
 ## 1.0.2
 * **Nicknames now read from real dumps:** the in-game name of an Imaginator (Creation Crystal) or figure is shown automatically, so you no longer have to rename it by hand. The game stores it as single-byte ASCII (upper case) at the start of decrypted block 0x0A / 0x26; the earlier UTF-16 guess never matched real data and fell back to "<Element> Imaginator #N". The UTF-16 reading stays as a fallback. Priority: custom rename > dump nickname > catalog name. Read-only; XP/gold write-back is unchanged. Names must be printable Latin text up to 16 characters; markup and control characters are ignored.
 * Tests: real-format nickname cases (both save areas, 16-character name, hostile input).

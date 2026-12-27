@@ -49,7 +49,7 @@ function parseDump(buf) {
   return { level: levelFromXp(best.xp), xp: best.xp, gold: best.gold, area: best.area, name: parseName(buf, best.area) };
 }
 // Imaginator nickname. VERIFIED on a real synced Imaginator dump (Dec 2026): the game stores the name as single-byte ASCII (upper case),
-// NUL-padded, at the start of decrypted block 0x0A (area 0) / 0x26 (area 1), 16 bytes max. The earlier guess (32 B UTF-16LE over
+// NUL-padded, at the start of decrypted block 0x0A (area 0) / 0x26 (area 1), 16 bytes max. The earlier ref guess (32 B UTF-16LE over
 // 0x0A+0x0C) never matched real data, so it is kept only as a fallback. Anything that is not a short Latin-script name decodes to ''
 // so the UI falls back to "<Element> Imaginator #N" instead of showing noise.
 const PARSED_NAME_RE = /^(?=.*\p{L})[\p{Script=Latin}\p{N} '.!?&-]{1,16}$/u;
@@ -184,7 +184,17 @@ function init({ dir, now = () => new Date().toISOString(), exists = () => true, 
       try { same = fs.readFileSync(crPath(n, id)).equals(buf); } catch {}
       if (!same) { fs.mkdirSync(crDir(n), { recursive: true, mode: 0o750 }); atomicWrite(crPath(n, id), buf); }
       Object.assign(a.crystals[id], crStats(buf), { updated_at: t, last_played_at: t });
-    } else { id = crCreate(a, templateId, buf); created = true; }       // first write onto a blank template: clone, never overwrite
+    } else {
+      // ref: portal binding can be lost (template re-loaded, preset/profile switch). Before cloning, reuse this profile's crystal of the same template whose name matches the incoming dump.
+      const st = parseDump(buf), nm = st && st.name ? st.name.toLowerCase() : '';
+      const dup = nm && Object.entries(a.crystals).filter(([, e]) => e.template_id === templateId && (e.parsed_name || '').toLowerCase() === nm).sort((x, y) => String(y[1].updated_at).localeCompare(String(x[1].updated_at)))[0];
+      if (dup) {
+        id = dup[0];
+        try { same = fs.readFileSync(crPath(n, id)).equals(buf); } catch {}
+        if (!same) { fs.mkdirSync(crDir(n), { recursive: true, mode: 0o750 }); atomicWrite(crPath(n, id), buf); }
+        Object.assign(a.crystals[id], crStats(buf), { updated_at: t, last_played_at: t });
+      } else { id = crCreate(a, templateId, buf); created = true; }       // first write onto a blank template: clone, never overwrite
+    }
     a.updated_at = t; persist();
     const view = crView(n, id, a.crystals[id]);
     const out = { saved: true, unchanged: same, crystal: true, crystal_id: id, crystal_created: created, parsed: view.level != null, active_slot: n, figure_id: templateId, level: view.level, xp: view.xp, gold: view.gold, name: view.name, updated_at: t };

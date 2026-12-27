@@ -57,9 +57,16 @@ const view = f => {
   }
   return v;
 };
+// ref: a Creation Crystal is a playable character in Imaginators (counts against the 2-figure portal limit), so it goes in p1/p2, never in the passive item slot.
+const isCrystal = fig => !!fig && fig.category === 'item' && !!profiles.templateElement(fig.id);
 function slotAccepts(slot, fig) {
   const need = SLOTS[slot];
-  return need === 'character' ? CHAR_CATS.has(fig.category) : fig.category === need;
+  return need === 'character' ? (CHAR_CATS.has(fig.category) || isCrystal(fig)) : need === 'item' ? fig.category === 'item' && !isCrystal(fig) : fig.category === need;
+}
+// slot currently holding this crystal template (any slot: legacy state may still have it in 'item'); prefers an entry bound to a saved crystal
+function crystalSlotOf(figureId) {
+  const ks = Object.keys(state.slots).filter(k => state.slots[k] && state.slots[k].figureId === figureId);
+  return ks.find(k => state.slots[k].crystalId) || ks[0] || null;
 }
 function slotView(slot) {
   const s = state.slots[slot]; if (!s) return null;
@@ -92,7 +99,7 @@ const readRaw = (req, max) => new Promise((ok, bad) => {
 const fail = (code, msg) => Object.assign(new Error(msg), { code });
 
 // ref: after any profile switch/clear, a portal-bound crystalId that is not in the now-active profile is dropped (the blank template stays; next write clones into the new profile)
-function tidyCrystal() { const it = state.slots.item; if (it && it.crystalId && !profiles.crystalExists(it.crystalId)) { delete it.crystalId; save(); hub.broadcast({ type: 'slots', slots: slotsView() }); } }
+function tidyCrystal() { let ch = false; for (const it of Object.values(state.slots)) if (it && it.crystalId && !profiles.crystalExists(it.crystalId)) { delete it.crystalId; ch = true; } if (ch) { save(); hub.broadcast({ type: 'slots', slots: slotsView() }); } }
 
 // ---- ref Settings (auth status, front-end URL, art/dump status). Raw keys are returned once, only by enable/rotate.
 const settingsFile = path.join(DATA, 'settings.json');
@@ -213,7 +220,7 @@ async function api(req, res, url) {
         const b = await readBody(req); const d = b.data ?? b.data_b64; if (typeof d !== 'string' || d.length > 1400 || !/^[A-Za-z0-9+/]*={0,2}$/.test(d)) throw fail(400, 'JSON body needs base64 "data"');
         buf = Buffer.from(d, 'base64');
       } else buf = await readRaw(req, 1025);
-      const it = state.slots.item, onPortal = !!(it && it.figureId === pm[1]);
+      const ck = crystalSlotOf(pm[1]), it = ck ? state.slots[ck] : null, onPortal = !!it;
       const out = profiles.sync(pm[1], buf, { crystalId: onPortal ? it.crystalId : null });
       if (out.crystal && onPortal && it.crystalId !== out.crystal_id) { it.crystalId = out.crystal_id; save(); hub.broadcast({ type: 'slots', slots: slotsView() }); }   // first write cloned the blank: portal now tracks the new crystal
       return send(res, 200, out);
@@ -237,7 +244,7 @@ async function api(req, res, url) {
     // ref Creation Crystals (per profile). Master template dumps are only ever read.
     if ((pm = p.match(/^\/api\/profiles\/([^/]+)\/crystals(?:\/([^/]+)(?:\/(load|duplicate))?)?$/))) {
       const [, slot, cid, op] = pm;
-      const unbind = id => { if (state.slots.item && state.slots.item.crystalId === id) { delete state.slots.item; save(); hub.broadcast({ type: 'slots', slots: slotsView() }); } };
+      const unbind = id => { const k = Object.keys(state.slots).find(x => state.slots[x] && state.slots[x].crystalId === id); if (k) { delete state.slots[k]; save(); hub.broadcast({ type: 'slots', slots: slotsView() }); } };
       if (!cid) { if (m === 'GET') return send(res, 200, profiles.crystals(slot)); throw fail(405, 'method not allowed'); }
       if (!op && m === 'PATCH') {
         const b = await readBody(req);
@@ -252,8 +259,12 @@ async function api(req, res, url) {
         const fig = find(c.template_id); if (!fig) throw fail(404, 'unknown template');
         if (!hasDump(fig)) throw fail(409, `placeholder: no verified dump for '${fig.name}'`);
         const v = profiles.crystalTouch(slot, cid);
-        state.slots.item = { figureId: fig.id, crystalId: cid }; save(); hub.broadcast({ type: 'slots', slots: slotsView() });
-        return send(res, 200, { slot: 'item', crystal: v, figure: slotView('item') });
+        let tgt = (await readBody(req).catch(() => ({}))).slot;        // ref: optional explicit target p1|p2; default = first empty player slot
+        if (tgt !== undefined && tgt !== 'p1' && tgt !== 'p2') throw fail(400, "slot must be 'p1' or 'p2'");
+        if (!tgt) { const cur = crystalSlotOf(fig.id); tgt = (cur === 'p1' || cur === 'p2') ? cur : !state.slots.p1 ? 'p1' : !state.slots.p2 ? 'p2' : null; if (!tgt) throw fail(409, 'both player slots are occupied: unload one or pass {"slot":"p1"|"p2"} to replace it'); }
+        for (const k of Object.keys(state.slots)) if (state.slots[k] && (state.slots[k].crystalId === cid || state.slots[k].figureId === fig.id)) delete state.slots[k];   // one crystal per template on the portal (the dump is served per template)
+        state.slots[tgt] = { figureId: fig.id, crystalId: cid }; save(); hub.broadcast({ type: 'slots', slots: slotsView() });
+        return send(res, 200, { slot: tgt, crystal: v, figure: slotView(tgt) });
       }
       throw fail(404, 'not found');
     }
@@ -304,7 +315,7 @@ async function api(req, res, url) {
     const body = await readRaw(req, dumps.MAX_ZIP); return send(res, 200, Object.assign(dumps.ingest(name, body), { counts: dumps.counts() }));
   }
   let dm; if (m === 'GET' && (dm = p.match(/^\/api\/dumps\/([a-z0-9_-]{1,64})$/))) {
-    const it = state.slots.item, cd = it && it.figureId === dm[1] && it.crystalId ? profiles.crystalDump(it.crystalId) : null;   // saved Imaginator on the portal wins
+    const ck = crystalSlotOf(dm[1]), it = ck ? state.slots[ck] : null, cd = it && it.crystalId ? profiles.crystalDump(it.crystalId) : null;   // saved Imaginator on the portal wins
     const ov = cd || profiles.activeDump(dm[1]); const d = ov ? null : dumps.lookup(dm[1]); if (!ov && !d) throw fail(404, 'unknown dump');
     const buf = fs.readFileSync(ov || d.file);        // active profile's modified dump wins; master dump is never written
     res.writeHead(200, Object.assign({ 'X-Dump-Source': cd ? 'crystal' : ov ? 'profile' : 'master', 'Content-Type': 'application/octet-stream', 'Content-Length': buf.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }, auth.corsHeaders(req))); return res.end(buf);

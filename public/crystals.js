@@ -3,7 +3,8 @@
 // Shows the ACTIVE profile's saved Imaginators + blank templates. Master dumps are never touched; all state changes go through /api/profiles/:slot/crystals.
 const CR = { list: [], templates: {}, slot: null, editing: null, confirm: null, tab: LS.get('portal.tab', 'fig'), loaded: false };
 const cap = s => s[0].toUpperCase() + s.slice(1);
-const portalCrystal = () => (slots && slots.item && slots.item.crystalId) || null;
+const portalCrystal = id => !!slots && Object.values(slots).some(s => s && s.crystalId === id);   // ref: a crystal sits in Player 1/2 (any slot)
+const freePlayerSlot = () => !slots.p1 ? 'p1' : !slots.p2 ? 'p2' : null;
 
 function setTab(t) {
   CR.tab = t === 'cry' ? 'cry' : 'fig'; LS.set('portal.tab', CR.tab);
@@ -26,18 +27,23 @@ async function crystalsRefresh() {
 const crCall = async (label, fn) => { try { const r = await fn(); if (label) toast(label); return r; } catch (e) { toast(e.message, true); } finally { CR.confirm = null; CR.editing = null; crystalsRender(); } };
 const base = id => `/api/profiles/${CR.slot}/crystals/${id}`;
 const ops = {
-  load: c => crCall(`${c.name} is on the portal`, async () => { await pj('POST', base(c.id) + '/load'); await refreshSlots(); }),
+  load: c => crCall(`${c.name} is on the portal`, async () => {
+    let tgt = freePlayerSlot();
+    if (!tgt) { if (!confirm('Both player slots are in use (a Creation Crystal counts as a Skylander). Replace Player 2 with this crystal?')) throw new Error('Cancelled: unload a figure first'); tgt = 'p2'; }
+    await pj('POST', base(c.id) + '/load', { slot: tgt }); await refreshSlots(); }),
   dup: c => crCall('Duplicated', () => pj('POST', base(c.id) + '/duplicate')),
   del: c => crCall('Deleted ' + c.name, () => pj('PATCH', base(c.id), { delete: true })),
   rename: (c, name) => crCall('Renamed', () => pj('PATCH', base(c.id), { name })),
   fav: c => crCall(null, () => pj('PATCH', base(c.id), { favorite: !c.favorite })),
   start: async t => {
     if (!PROF.active_slot) return toast('Open Profiles and save/load a slot first: new Imaginators are saved into the active profile', true);
-    try { await pj('POST', '/api/slots/item', { figureId: t.id }); await refreshSlots(); toast(`Blank ${t.name.replace(/ Creation Crystal$/, '')} on the portal. Play Imaginators to create the save.`); } catch (e) { toast(e.message, true); }
+    let tgt = freePlayerSlot();
+    if (!tgt) { if (!confirm('Both player slots are in use (a Creation Crystal counts as a Skylander). Replace Player 2 with the blank crystal?')) return; tgt = 'p2'; }
+    try { await pj('POST', '/api/slots/' + tgt, { figureId: t.id }); await refreshSlots(); toast(`Blank ${t.name.replace(/ Creation Crystal$/, '')} on the portal. Play Imaginators to create the save.`); } catch (e) { toast(e.message, true); }
   },
 };
 function crCard(c) {
-  const col = EL[c.element]?.[1] || '#8a5cff', onP = portalCrystal() === c.id, ren = CR.editing === c.id, conf = CR.confirm === c.id;
+  const col = EL[c.element]?.[1] || '#8a5cff', onP = portalCrystal(c.id), ren = CR.editing === c.id, conf = CR.confirm === c.id;
   const head = h('div', { class: 'cc-head' }, h('span', { class: 'cc-el' }, (EL[c.element]?.[0] || '') + ' ' + cap(c.element)),
     onP ? h('span', { class: 'cc-on' }, 'ON PORTAL') : null,
     h('button', { class: 'cc-fav' + (c.favorite ? ' on' : ''), 'aria-pressed': String(c.favorite), 'aria-label': 'Favorite', title: 'Favorite', on: { click: () => ops.fav(c) } }, c.favorite ? '★' : '☆'));

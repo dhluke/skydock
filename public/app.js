@@ -4,7 +4,8 @@ const CATS = { skylander:'Skylander', giant:'Giant', swapforce:'Swap Force', tra
 const SLOTS = { p1:['Player 1','character'], p2:['Player 2','character'], vehicle:['Vehicle','vehicle'], trap:['Trap','trap'], item:['Magic Item / Crystal','item'] };
 const CHAR = new Set(['skylander','giant','swapforce','trapmaster','supercharger','sensei']);
 const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const accepts = (slot, f) => SLOTS[slot][1] === 'character' ? CHAR.has(f.category) : f.category === SLOTS[slot][1];
+const isCrystal = f => f.category === 'item' && /-creation-crystal$/.test(f.id);   // ref: playable character in Imaginators -> Player slots, not the passive item slot
+const accepts = (slot, f) => SLOTS[slot][1] === 'character' ? (CHAR.has(f.category) || isCrystal(f)) : SLOTS[slot][1] === 'item' ? f.category === 'item' && !isCrystal(f) : f.category === SLOTS[slot][1];
 
 // ---------- settings / local prefs
 const LS = { get:(k,d)=>{ try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set:(k,v)=>localStorage.setItem(k, JSON.stringify(v)) };
@@ -120,7 +121,7 @@ function renderDock(){
     box.append(h('div', { class:'slot' + (s ? ' full' : ''), 'data-slot':k, 'data-el':el },
       h('div', { class:'lbl' }, SLOTS[k][0]),
       s ? h('div', { class:'medwrap', title:'Tap to unload', on:{ click:() => act(() => api().clearSlot(k), SLOTS[k][0] + ' unloaded') } }, med) : h('div', { class:'medwrap', role:'button', tabindex:'0', on:{ click:emptyTap, keydown:e => { if (e.key === 'Enter') emptyTap(); } } }, med),
-      s ? [ h('div', { class:'nm', title:s.name }, `${s.name} • Lv ${s.level}`), h('div', { class:'bar' }, h('i', { style:`width:${Math.min(100, s.level * 5)}%` })),
+      s ? [ h('div', { class:'nm', title:`${s.name} • Lv ${s.level}${s.gold ? ' • ' + s.gold + ' gold' : ''}` }, h('span', { class:'nm1' }, s.name), h('span', { class:'nm2' }, `Lv ${s.level}${s.gold ? ' • ' + s.gold + ' gold' : ''}`)), h('div', { class:'bar' }, h('i', { style:`width:${Math.min(100, s.level * 5)}%` })),
             h('button', { class:'btn mini', on:{ click:() => act(() => api().clearSlot(k), SLOTS[k][0] + ' unloaded') } }, 'Unload') ]
         : [ h('div', { class:'empty' }, 'Empty (Tap to place)'), h('div', { class:'bar' }, h('i')) ]));
   }
@@ -190,7 +191,7 @@ $('sheetX').onclick = closeSheet; $('sheetBg').addEventListener('click', e => { 
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 
 function autoSlot(x){
-  if (x.category === 'vehicle') return 'vehicle'; if (x.category === 'trap') return 'trap'; if (x.category === 'item') return 'item';
+  if (x.category === 'vehicle') return 'vehicle'; if (x.category === 'trap') return 'trap'; if (x.category === 'item' && !isCrystal(x)) return 'item';
   return !slots.p1 ? 'p1' : !slots.p2 ? 'p2' : 'p1';
 }
 async function load(slot, x, bottom){ closeSheet(); const body = { figureId:x.id }; if (bottom) body.bottomId = bottom.id;

@@ -210,3 +210,7 @@ main{padding:.8rem 1rem 3rem}
   .frow .gamesel{flex:1 1 40%}.frow .gamesel select{width:100%;max-width:none}
 }
 @media (max-height:900px){.dock{padding:.35rem 1rem .5rem}.slot{gap:.15rem}.medal{width:clamp(64px,8.5vw,104px)}}
+/* ref: slot label on two lines: name (2-line clamp) then always-visible Lv / gold */
+.slot .nm{white-space:normal;overflow:visible;text-overflow:clip}
+.slot .nm .nm1{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;line-height:1.15}
+.slot .nm .nm2{display:block;white-space:nowrap;font-size:.85em;opacity:.85;margin-top:.1rem}
