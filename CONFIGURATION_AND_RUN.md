@@ -94,6 +94,7 @@ Published image: `PORT=8787 DATA_ROOT=/srv/skydock docker stack deploy -c swarm/
 2. Copy Raspberry Pi's official `flash_nuke.uf2` (get it from the [Raspberry Pi "Resetting flash memory" documentation](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html#resetting-flash-memory); not hosted in this repo; wipes flash, incl. any saved Wi-Fi/key). Wait for it to reboot into BOOTSEL again.
 3. Copy `skydock-picow.uf2` (download [skydock-picow.uf2](https://github.com/dhluke/skydock/releases/latest/download/skydock-picow.uf2) and [SHA256SUMS](https://github.com/dhluke/skydock/releases/latest/download/SHA256SUMS), then run `sha256sum -c --ignore-missing SHA256SUMS`; or use your own build; the `/releases/latest/download/...` links work once the first non-draft release is published, with `skydock-picow.uf2`, `SHA256SUMS` and `THIRD_PARTY_NOTICES.md` attached via GitHub Releases, not tracked in Git; if you place it in `public/` it is also offered under **Settings → Pico W setup & pairing**).
 4. The Pico W starts a **SkyDock-Setup** Wi-Fi network: join it, browse to `http://192.168.4.1` (plain HTTP), enter your Wi-Fi, the server's `http://<ip>:<PORT>` URL, IP mode and USB mode, Save. It reboots and connects with auth OFF. No Wi-Fi password or key is compiled into the firmware.
+   > **Warning (mobile users):** type the server URL with a **lowercase `http://`**. Phone keyboards usually auto-capitalize the first letter (`Http://<ip>:<PORT>`), and the field is **case-sensitive**, so the connection fails. Disable auto-capitalization or fix the first letter before saving.
 5. The header badge shows **SkyDock** while the Pico W heartbeat is fresh and **OFFLINE** otherwise.
 Reset later: plug in and hold BOOTSEL ~3 s in the first 10 s (setup AP again). Serial fallback: `python3 scripts/configure-picow.py --help` (writes `picow-config.json` with secrets: 0600, git-ignored).
 
@@ -107,6 +108,43 @@ node test/auth.test.js; node test/picow.test.js; node test/profiles.test.js; nod
 python3 -I test/test_configure_picow.py
 node tools/validate-art.js
 ```
+
+## Troubleshooting: Locked Out by API Key
+
+**Symptoms.** The portal shows "API key required" and API calls return `401 {"error":"API key required"}` (`/api/health` and `/api/auth/status` still answer). Usually the browser dropped its session (expired cookie, other browser or profile) and the key was not saved. After a reset the header may also show "PICO W: OFFLINE".
+
+**Why the key cannot be recovered.** The key is shown once, when it is generated. The server stores only a one-way SHA-256 hash in `data/auth.json` (mode 0600), which cannot be reversed. **Check first** whether `SKYDOCK_API_KEY` is set in the service environment (`GET /api/auth/status` reports `"source":"env"`): then the key comes from the environment, Settings cannot change it, and deleting `auth.json` does nothing. Read the value from wherever you set it (`.env`, stack file), or change it there.
+
+**Reset procedure.** Run on the host that can reach the data directory (the HTTP API itself needs the key). Nothing is deleted: `auth.json` is moved to `auth.json.pre-reset-<timestamp>` (0600).
+
+```bash
+tools/reset-auth.sh --data-dir <DATA> --dry-run                      # show what would happen
+tools/reset-auth.sh --data-dir <DATA> --restart docker:<container>   # or swarm:<service> / systemd:<unit>
+tools/reset-auth.sh --data-dir <DATA> --new-key --restart docker:<container>   # also installs a new key, printed once
+```
+
+* The script refuses to run while `SKYDOCK_API_KEY` is set in its own environment. Unset it (and remove it from the service environment), then run it again.
+* It asks you to type `RESET` (use `--yes` to skip). It never prints an old key or any hash; `--new-key` stores only the hash and prints the plaintext key once on stdout.
+* **Restart is required**: the server caches auth in memory, so changing the file alone is not enough. Without `--restart` the script prints the options (`docker service update --force <service>`, `docker restart <container>`, `systemctl restart <unit>`; or set `PORTAL_RESTART_CMD`).
+* After a default reset the portal is **open to anyone on the network**. Go to Settings → API auth → **Enable + Generate Key** immediately, copy the key into a password manager, and verify: an unauthenticated `GET /api/slots` returns 401, with the key 200.
+* Docker named volume: pass the volume's mountpoint as `--data-dir` (run with `sudo`), e.g. `docker volume inspect -f '{{.Mountpoint}}' <project>_skydock-data`.
+* There is deliberately no HTTP endpoint to read or reset the key.
+
+**The Pico W after a reset.** The Pico W authenticates with its own stored copy of the old key, which the server no longer accepts. While auth is off it keeps working. When you turn auth on again with a new key, the portal pushes the key to the Pico W only if the Pico is eligible: (1) it holds no key (unpaired), (2) it is in pairing mode (hold BOOTSEL ~3 s), or (3) it just authenticated with the current key. After a reset it is none of these (status `needs-reset` in `GET /api/picow/status`), so the new key is saved on the server but the Pico gets 401s and shows OFFLINE. Recovery, in order of preference:
+
+1. Hold **BOOTSEL ~3 s** (pairing mode, `pairing_mode: true`), **then** use Enable + Generate Key (or Rotate Key) in Settings.
+2. Already offline: hold BOOTSEL ~3 s, then Settings → Rotate Key.
+3. USB serial (if a COM port appears; replug if not): `python3 scripts/configure-picow.py --help` to inspect and re-provision.
+4. Last resort: wipe the flash with `flash_nuke.uf2`, re-flash `skydock-picow.uf2` and redo the SkyDock-Setup Wi-Fi step.
+
+| What you see | Likely cause | Fix |
+|---|---|---|
+| Portal asks for a key you do not have | Auth enabled, key not saved | Run `tools/reset-auth.sh`, then enable auth and save the new key |
+| Reset done but still asks for a key | Service not restarted, or `SKYDOCK_API_KEY` set | Restart the service; check the service environment |
+| Pico W "OFFLINE" after enabling/rotating | Pico not eligible for the key push (`needs-reset`) | Hold BOOTSEL ~3 s, then Rotate Key |
+| `last_http=-1` on the Pico W | Firewall between the Pico's VLAN and the portal | Allow the Pico's VLAN to reach the portal's IP and port (include the Swarm VIP if used) |
+| Header says "Portal: unreachable" | Portal down, or the sign-in page is blocking polling | Check the service; sign in again |
+| "fn is not a function" on Enable | Old UI build | Update to the current `public/app.js` |
 
 ## Troubleshooting
 * `FATAL: invalid PORT`: use an integer 1-65535. Port in use (`EADDRINUSE`): pick another PORT or stop the other process.

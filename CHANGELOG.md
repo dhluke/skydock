@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+* `tools/reset-auth.sh`: break-glass reset for a lost API key (backs up `auth.json`, optional `--new-key`, restart + verify, `--dry-run`).
+* Docs: "Troubleshooting: Locked Out by API Key" and a lowercase `http://` warning for the SkyDock-Setup page.
+
 ## 1.0.0 (initial public release)
 * Touch UI + Node.js server (SkyDock backend and browser-only Mock backend).
 * Non-destructive art overlay (`data/art/`), single and batch/ZIP upload with review queue; 300 × 300 transparent PNG normalization via optional `sharp`.

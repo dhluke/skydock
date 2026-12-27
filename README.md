@@ -132,7 +132,11 @@ With the SkyDock Server running (Option A or B), flash the Pico W once so your c
    ```
 
 3. Hold **BOOTSEL**, plug in the Pico W, and drop `skydock-picow.uf2` on the `RPI-RP2` drive.
-4. Pair in **Settings → Pico W setup & pairing**.
+4. Join the **SkyDock-Setup** Wi-Fi network the Pico W starts, open `http://192.168.4.1`, and enter your Wi-Fi and the server URL.
+
+   > [!WARNING]
+   > Type the server URL with a **lowercase `http://`** (for example `http://<ip>:8787`). Phone keyboards usually auto-capitalize the first letter (`Http://<ip>:8787`), and this field is **case-sensitive**: a capital `H` makes the connection fail. Turn off auto-capitalization or fix the first letter before saving.
+5. Pair in **Settings → Pico W setup & pairing**.
 
 Need a clean slate first? Use Raspberry Pi's official [`flash_nuke.uf2`](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html#resetting-flash-memory) (see "Resetting flash memory"). It is not hosted here.
 
@@ -221,6 +225,43 @@ Tests spawn scratch servers and never touch your `data/`, `dumps/` or `profiles/
 
 ## Credits and sources
 SkyDock's own code is MIT-licensed. It relies on [Node.js](https://nodejs.org) (MIT) and the optional [sharp](https://github.com/lovell/sharp) / libvips image library (Apache-2.0 / LGPL-3.0-or-later). The Pico W firmware builds on the [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) (BSD-3-Clause), [lwIP](https://savannah.nongnu.org/projects/lwip/) (BSD-3-Clause), [TinyUSB](https://github.com/hathach/tinyusb) (MIT) and Infineon's CYW43 Wi-Fi firmware (Infineon Permissive Binary License); `flash_nuke.uf2` comes from Raspberry Pi's `pico-examples`. The NFC dump format follows publicly documented community research, implemented independently. Full notices: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+## Troubleshooting: Locked Out by API Key
+
+**Symptoms.** The portal shows "API key required" and API calls return `401 {"error":"API key required"}` (`/api/health` and `/api/auth/status` still answer). Usually the browser dropped its session (expired cookie, other browser or profile) and the key was not saved. After a reset the header may also show "PICO W: OFFLINE".
+
+**Why the key cannot be recovered.** The key is shown once, when it is generated. The server stores only a one-way SHA-256 hash in `data/auth.json` (mode 0600), which cannot be reversed. **Check first** whether `SKYDOCK_API_KEY` is set in the service environment (`GET /api/auth/status` reports `"source":"env"`): then the key comes from the environment, Settings cannot change it, and deleting `auth.json` does nothing. Read the value from wherever you set it (`.env`, stack file), or change it there.
+
+**Reset procedure.** Run on the host that can reach the data directory (the HTTP API itself needs the key). Nothing is deleted: `auth.json` is moved to `auth.json.pre-reset-<timestamp>` (0600).
+
+```bash
+tools/reset-auth.sh --data-dir <DATA> --dry-run                      # show what would happen
+tools/reset-auth.sh --data-dir <DATA> --restart docker:<container>   # or swarm:<service> / systemd:<unit>
+tools/reset-auth.sh --data-dir <DATA> --new-key --restart docker:<container>   # also installs a new key, printed once
+```
+
+* The script refuses to run while `SKYDOCK_API_KEY` is set in its own environment. Unset it (and remove it from the service environment), then run it again.
+* It asks you to type `RESET` (use `--yes` to skip). It never prints an old key or any hash; `--new-key` stores only the hash and prints the plaintext key once on stdout.
+* **Restart is required**: the server caches auth in memory, so changing the file alone is not enough. Without `--restart` the script prints the options (`docker service update --force <service>`, `docker restart <container>`, `systemctl restart <unit>`; or set `PORTAL_RESTART_CMD`).
+* After a default reset the portal is **open to anyone on the network**. Go to Settings → API auth → **Enable + Generate Key** immediately, copy the key into a password manager, and verify: an unauthenticated `GET /api/slots` returns 401, with the key 200.
+* Docker named volume: pass the volume's mountpoint as `--data-dir` (run with `sudo`), e.g. `docker volume inspect -f '{{.Mountpoint}}' <project>_skydock-data`.
+* There is deliberately no HTTP endpoint to read or reset the key.
+
+**The Pico W after a reset.** The Pico W authenticates with its own stored copy of the old key, which the server no longer accepts. While auth is off it keeps working. When you turn auth on again with a new key, the portal pushes the key to the Pico W only if the Pico is eligible: (1) it holds no key (unpaired), (2) it is in pairing mode (hold BOOTSEL ~3 s), or (3) it just authenticated with the current key. After a reset it is none of these (status `needs-reset` in `GET /api/picow/status`), so the new key is saved on the server but the Pico gets 401s and shows OFFLINE. Recovery, in order of preference:
+
+1. Hold **BOOTSEL ~3 s** (pairing mode, `pairing_mode: true`), **then** use Enable + Generate Key (or Rotate Key) in Settings.
+2. Already offline: hold BOOTSEL ~3 s, then Settings → Rotate Key.
+3. USB serial (if a COM port appears; replug if not): `python3 scripts/configure-picow.py --help` to inspect and re-provision.
+4. Last resort: wipe the flash with `flash_nuke.uf2`, re-flash `skydock-picow.uf2` and redo the SkyDock-Setup Wi-Fi step.
+
+| What you see | Likely cause | Fix |
+|---|---|---|
+| Portal asks for a key you do not have | Auth enabled, key not saved | Run `tools/reset-auth.sh`, then enable auth and save the new key |
+| Reset done but still asks for a key | Service not restarted, or `SKYDOCK_API_KEY` set | Restart the service; check the service environment |
+| Pico W "OFFLINE" after enabling/rotating | Pico not eligible for the key push (`needs-reset`) | Hold BOOTSEL ~3 s, then Rotate Key |
+| `last_http=-1` on the Pico W | Firewall between the Pico's VLAN and the portal | Allow the Pico's VLAN to reach the portal's IP and port (include the Swarm VIP if used) |
+| Header says "Portal: unreachable" | Portal down, or the sign-in page is blocking polling | Check the service; sign in again |
+| "fn is not a function" on Enable | Old UI build | Update to the current `public/app.js` |
 
 ## Documents
 [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md) · [`ART_ASSETS.md`](ART_ASSETS.md) · [`ASSETS_GUIDE.md`](ASSETS_GUIDE.md) · [`API.md`](API.md) · [`SECURITY.md`](SECURITY.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) · [`LICENSE`](LICENSE)
