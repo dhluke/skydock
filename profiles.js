@@ -111,8 +111,8 @@ function init({ dir, now = () => new Date().toISOString(), exists = () => true, 
       for (const [id, e] of Object.entries(s.figures)) {
         if (!e.has_modified_dump || !ID_RE.test(id)) continue;
         let buf; try { buf = fs.readFileSync(path.join(slotDir0(n), id + '.bin')); } catch { continue; }
-        const st = parseDump(buf), v = st ? { level: st.level, xp: st.xp, gold: st.gold } : { level: null, xp: null, gold: null };
-        if (e.level !== v.level || e.xp !== v.xp || e.gold !== v.gold) { Object.assign(e, v); changed++; }
+        const st = parseDump(buf), v = st ? { level: st.level, xp: st.xp, gold: st.gold, parsed_name: st.name } : { level: null, xp: null, gold: null, parsed_name: '' };
+        if (e.level !== v.level || e.xp !== v.xp || e.gold !== v.gold || (e.parsed_name || '') !== v.parsed_name) { Object.assign(e, v); changed++; }
       }
     }
     for (let n = 1; n <= SLOT_COUNT; n++) {                 // ref: saved Creation Crystals
@@ -229,7 +229,7 @@ function init({ dir, now = () => new Date().toISOString(), exists = () => true, 
     overlay(figId) {
       const a = active(); if (!a) return null;
       const e = Object.hasOwn(a.figures, figId) ? a.figures[figId] : undefined;
-      if (e) return { level: e.level, xp: e.xp, gold: e.gold, modified: !!e.has_modified_dump };
+      if (e) return { level: e.level, xp: e.xp, gold: e.gold, modified: !!e.has_modified_dump, parsed_name: e.parsed_name || '' };
       return a.fresh ? { level: 1, xp: 0, gold: 0, modified: false } : null;
     },
     activeDump(figId) {                                 // path of the active slot's modified dump for a figure, or null
@@ -300,10 +300,10 @@ function init({ dir, now = () => new Date().toISOString(), exists = () => true, 
       let same = false; try { same = fs.readFileSync(p).equals(buf); } catch {}
       if (!same) { fs.mkdirSync(slotDir(a.slot_number), { recursive: true, mode: 0o750 }); atomicWrite(p, buf); }
       const st = parseDump(buf), t = now();
-      a.figures[figId] = { level: st ? st.level : (prev ? prev.level : null), xp: st ? st.xp : (prev ? prev.xp : null), gold: st ? st.gold : (prev ? prev.gold : null), has_modified_dump: true, updated_at: t };
+      a.figures[figId] = { level: st ? st.level : (prev ? prev.level : null), xp: st ? st.xp : (prev ? prev.xp : null), gold: st ? st.gold : (prev ? prev.gold : null), parsed_name: st ? st.name : (prev ? prev.parsed_name || '' : ''), has_modified_dump: true, updated_at: t };
       a.updated_at = t; persist();
       const out = { saved: true, unchanged: same, parsed: !!st, active_slot: a.slot_number, figure_id: figId, ...a.figures[figId] };
-      onChange({ type: 'figure.update', slot: a.slot_number, figure_id: figId, level: out.level, xp: out.xp, gold: out.gold, parsed: !!st, updated_at: t, rev: idx.rev });
+      onChange({ type: 'figure.update', slot: a.slot_number, figure_id: figId, level: out.level, xp: out.xp, gold: out.gold, parsed_name: out.parsed_name, parsed: !!st, updated_at: t, rev: idx.rev });
       return out;
     },
   };

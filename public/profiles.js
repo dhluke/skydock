@@ -98,7 +98,7 @@ $('btnProf').onclick = openProfiles; $('profPill').onclick = openProfiles; $('au
 function tween(el, from, to, fmt) { if (matchMedia('(prefers-reduced-motion: reduce)').matches || from === to) return void (el.textContent = fmt(to)); const t0 = performance.now(); const step = t => { const k = Math.min(1, (t - t0) / 600); el.textContent = fmt(Math.round(from + (to - from) * k)); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }
 function liveFigure(ev) {
   if (ev.slot !== PROF.active_slot || ev.level == null) return;
-  if (PROF.overlay) PROF.overlay.figures[ev.figure_id] = { level: ev.level, xp: ev.xp, gold: ev.gold, has_modified_dump: true, updated_at: ev.updated_at };
+  if (PROF.overlay) PROF.overlay.figures[ev.figure_id] = { level: ev.level, xp: ev.xp, gold: ev.gold, parsed_name: ev.parsed_name || "", has_modified_dump: true, updated_at: ev.updated_at };
   const x = figures.find(y => y.id === ev.figure_id); const oldL = x ? x.level : ev.level, oldG = x ? x.gold : ev.gold;
   if (x) { x.level = ev.level; x.gold = ev.gold; x.xp = ev.xp; x.profile_modified = true; }
   for (const k in slots) if (slots[k] && (slots[k].figureId === ev.figure_id || slots[k].bottomId === ev.figure_id) && slots[k].figureId === ev.figure_id) { slots[k].level = ev.level; slots[k].gold = ev.gold; }

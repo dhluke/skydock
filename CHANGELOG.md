@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+* **Figure nicknames:** the optional nickname stored in a figure's save data (UTF-16LE, same best-effort decode as Creation Crystals) is shown when present. Priority: custom rename > dump nickname > catalog name. Read-only; XP/gold write-back is unchanged. Non-Latin, markup or control-character values are ignored.
+
 ## 1.0.1
 * **Remember this browser:** sliding sessions (default 30 days, `SKYDOCK_SESSION_DAYS` 1-90, renewed on use); unticked = 12 h.
 * **Pico W device token:** the Pico W now has its own token (`data/device.json`, hash only), independent of the admin key. Rotating, resetting or disabling the admin key no longer knocks the Pico offline. Older pairings keep working and migrate on the next Rotate Key (or **Re-pair Pico W**). The token is limited to reading state and figure sync.

@@ -50,7 +50,11 @@ const hasDump = f => !!f && !!dumps.lookup(f.sourceId || f.id);
 const view = f => {
   if (!f) return f; const v = Object.assign({}, f, (Object.hasOwn(state.overrides, f.id) ? state.overrides[f.id] : {})), o = profiles.overlay(f.id);
   v.has_dump = hasDump(f); v.placeholder = !v.has_dump;
-  if (o) { v.level = o.level ?? v.level; v.gold = o.gold ?? v.gold; v.xp = o.xp; v.profile_modified = o.modified; }
+  if (o) { v.level = o.level ?? v.level; v.gold = o.gold ?? v.gold; v.xp = o.xp; v.profile_modified = o.modified;
+    // Display name priority: custom rename (override differing from the catalog name) > nickname decoded from the dump > catalog name.
+    const custom = Object.hasOwn(state.overrides, f.id) && typeof state.overrides[f.id].name === 'string' && state.overrides[f.id].name !== f.name;
+    if (o.parsed_name && !custom) { v.catalog_name = v.name; v.name = o.parsed_name; v.name_source = 'dump'; }
+  }
   return v;
 };
 function slotAccepts(slot, fig) {
