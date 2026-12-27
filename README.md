@@ -2,6 +2,22 @@
 
 A touch-friendly web UI and small Node.js server for a Skylanders-style "Portal of Power" built on a Raspberry Pi Pico W. It manages figure slots, profiles/save slots, favorites and your own NFC dumps and artwork, and talks to the Pico W over plain HTTP on your local network.
 
+<p align="center">
+  <img src="assets/screenshots/portal-dashboard.webp" alt="SkyDock portal dashboard: five portal slots, element filters and a figure grid" width="900">
+  <br>
+  <em>✨ Beautiful, touch-friendly Portal of Power dashboard running on Raspberry Pi Pico W</em>
+</p>
+
+<p align="center">
+  <a href="#2-minute-setup"><b>🚀 2-minute setup</b></a> ·
+  <a href="#showcase"><b>🖼 Showcase</b></a> ·
+  <a href="#option-3-pico-w-firmware"><b>🔌 Pico W firmware</b></a> ·
+  <a href="CONFIGURATION_AND_RUN.md"><b>⚙ Configuration</b></a> ·
+  <a href="API.md"><b>📡 API</b></a>
+</p>
+
+> *Screenshots show the built-in **Mock portal** data with generic placeholder art and invented figure names. No game artwork is included in this repository.*
+
 > **Bring your own assets (BYO).** SkyDock ships **no** Skylanders artwork, dumps, game data or firmware blobs from any game publisher. You supply your own character art and your own NFC dumps, made from figures you own. See [Responsible use](#responsible-use). "Skylanders", "Portal of Power" and related names are trademarks of their respective owners; SkyDock is an independent hobby project, not affiliated with or endorsed by them.
 
 ## 2-minute setup
@@ -11,6 +27,11 @@ A touch-friendly web UI and small Node.js server for a Skylanders-style "Portal 
 | 🐳 **Docker / Compose** (recommended) | Zero build, multi-arch (`amd64` + `arm64`) | [Option 1](#option-1-docker--compose) |
 | 🟢 **Standalone Node.js** | macOS, Linux, Windows (no `.exe` or compiled binaries) | [Option 2](#option-2-standalone-node) |
 | 🔌 **Pico W firmware** | One-time flash + UI pairing | [Option 3](#option-3-pico-w-firmware) |
+
+```text
+  docker compose up -d      →   open http://<host>:8787   →   flash the Pico W once   →   pair in Settings
+        (or node server.js)           (UI + Mock portal)         (skydock-picow.uf2)       (status: Connected)
+```
 
 Then open **http://\<host\>:8787** (change the port with `PORT`, see [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md)).
 
@@ -68,6 +89,29 @@ Need a clean slate first? Use Raspberry Pi's official [`flash_nuke.uf2`](https:/
 
 > [!NOTE]
 > The `/releases/latest/download/...` links work as soon as the first non-draft release is published. The `.uf2`, `SHA256SUMS` and `THIRD_PARTY_NOTICES.md` are attached to that release via GitHub Releases and are not tracked in Git. Details: [Pico W firmware](#pico-w-firmware).
+
+## Showcase
+
+### Main dashboard
+<p align="center"><img src="assets/screenshots/portal-dashboard.webp" alt="Main dashboard" width="900"></p>
+
+Five portal slots (two players, vehicle, trap, magic item/crystal), element filters, favorites (★), search, profile/save-slot pill, auto-save badge and the live Pico W status badge in the header.
+
+### Pick a figure, load a slot
+<p align="center"><img src="assets/screenshots/figure-detail.webp" alt="Figure sheet with auto-assign and replace buttons" width="800"></p>
+
+Tap a card to auto-assign it to the right slot, or replace a specific one.
+
+### Settings and Pico W pairing
+<p align="center"><img src="assets/screenshots/settings-pairing.webp" alt="Settings: Pico W setup and pairing, art and dump status, upload character art" width="900"></p>
+
+The 3-step Pico W setup (clean flash, Wi-Fi, live status and API auth), the live heartbeat badge, and the opt-in API key.
+
+### Non-destructive art overrides and batch import
+The same Settings page shows **Art & dump status**, **Upload Character Art** (single image or ZIP batch with a review queue) and **Import / Upload Dumps**. Uploads land in a `data/art/` overlay; the base `assets/` are never modified. See [`ART_ASSETS.md`](ART_ASSETS.md).
+
+### Phone, tablet and desktop
+<p align="center"><img src="assets/screenshots/responsive.webp" alt="Desktop, tablet and phone layouts side by side" width="900"></p>
 
 ## Features
 * **Two backends** (Settings): **SkyDock** (this server, live) and **Mock portal** (state kept in the browser, no server needed). The mock backend is always available.

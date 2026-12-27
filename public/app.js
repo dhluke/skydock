@@ -167,7 +167,7 @@ function renderGrid(){ const g = $('grid'); g.replaceChildren(); const list = vi
 async function loadLibrary(){ try { figures = ((await api().library()).figures || []).map(x => window.profOverlay ? profOverlay(x) : x); } catch (e) { figures = []; toast(e.message, true); } renderChips(); renderGrid(); }
 
 // ---------- sheet
-function openSheet(title, ...body){ $('sheetBody').replaceChildren(h('h2', null, title), ...body); $('sheetBg').hidden = false; }
+function openSheet(title, ...body){ $('sheetBody').replaceChildren(h("h2", null, title), ...body.filter(x => x != null && x !== false)); $('sheetBg').hidden = false; }
 function closeSheet(){ $('sheetBg').hidden = true; $('sheetBody').replaceChildren();   // drops any one-time API key shown in the sheet
   if (typeof stopPicowLive === 'function') stopPicowLive(); }
 $('sheetX').onclick = closeSheet; $('sheetBg').addEventListener('click', e => { if (e.target.id === 'sheetBg') closeSheet(); });
@@ -367,7 +367,7 @@ function artUpload(artInfo, onDone){
   drawList();
   return [h('h2', null, 'Upload Character Art'), q, list, sel, zone, pick, prev, h('div', { class:'row' }, btn), out, batch.box,
     artInfo.upload ? null : h('p', { class:'warn' }, 'Image engine not installed on this server: uploads are disabled.'),
-    h('p', { class:'hint' }, `Saved as a ${lim.out_px || 300} × ${lim.out_px || 300} px transparent PNG (fitted, not cropped; EXIF removed). Source: PNG, JPG or WebP, ≤ ${(lim.max_bytes || ART_MAX) / 1048576} MB, ≤ ${lim.max_input_mp || 24} megapixels. Square images with the subject centred work best (see ART_ASSETS.md). Replaces any earlier UI upload for that figure. Batch: pick several images or one ZIP (≤ ${(lim.batch_zip_bytes || 33554432) / 1048576} MB, ≤ ${lim.batch_entries || 150} files). Files are matched to figures by name (the figure id or its name, e.g. spyro.png or Pop Fizz.jpg); anything unclear waits for your choice.`)];
+    h('p', { class:'hint' }, `Saved as a ${lim.out_px || 300} × ${lim.out_px || 300} px transparent PNG (fitted, not cropped; EXIF removed). Source: PNG, JPG or WebP, ≤ ${(lim.max_bytes || ART_MAX) / 1048576} MB, ≤ ${lim.max_input_mp || 24} megapixels. Square images with the subject centred work best (see ART_ASSETS.md). Replaces any earlier UI upload for that figure. Batch: pick several images or one ZIP (≤ ${(lim.batch_zip_bytes || 33554432) / 1048576} MB, ≤ ${lim.batch_entries || 150} files). Files are matched to figures by name (the figure id or its name, e.g. fire-warrior.png or Water Guardian.jpg); anything unclear waits for your choice.`)];
 }
 
 // ---------- ref API auth: login, settings, front-end URL, art/dump status
