@@ -1,7 +1,10 @@
-# SkyDock Compose example: cp .env.example .env && docker compose up -d
+# SkyDock Compose: pulls the published multi-arch image. No build needed.
+#   docker compose up -d        then open http://<host>:8787
+# Optional: cp .env.example .env to change PORT (host port) and other settings.
+# Self-built / air-gapped: docker compose -f compose.yml -f compose.build.yml up -d --build
 services:
   skydock:
-    build: .
+    image: ghcr.io/dhluke/skydock:latest
     restart: unless-stopped
     user: "1000:1000"
     read_only: true
@@ -10,14 +13,19 @@ services:
     tmpfs: [/tmp]
     environment:
       HOST: "0.0.0.0"
-      PORT: "${PORT:-8787}"
+      PORT: "8787"   # port inside the container; change the host port with PORT in .env
       SKYDOCK_DIRECT_URL: "${SKYDOCK_DIRECT_URL:-}"
       SKYDOCK_API_KEY: "${SKYDOCK_API_KEY:-}"
       API_AUTH_ENABLED: "${API_AUTH_ENABLED:-}"
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-}"
-    ports: ["${PORT:-8787}:${PORT:-8787}"]
+    ports: ["${PORT:-8787}:8787"]
     volumes:
-      - ./data:/app/data
-      - ./dumps:/app/dumps
-      - ./profiles:/app/profiles
-      # - ./assets:/app/assets:ro   # your own art + manifest.json
+      - skydock-data:/app/data         # settings, pairing, uploaded art (data/art)
+      - skydock-dumps:/app/dumps       # your own NFC dumps
+      - skydock-profiles:/app/profiles # save slots
+      # - ./assets:/app/assets:ro      # optional: your own art + manifest.json (BYO)
+
+volumes:
+  skydock-data:
+  skydock-dumps:
+  skydock-profiles:

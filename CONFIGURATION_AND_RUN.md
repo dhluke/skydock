@@ -25,7 +25,11 @@ SkyDock is distributed as source: no `.exe`, SEA or other compiled binaries. Ins
 Allow the TCP port in the OS firewall (Windows: `New-NetFirewallRule -DisplayName SkyDock -Direction Inbound -Protocol TCP -LocalPort 8787 -Action Allow`).
 
 ## Docker (one multi-arch image)
-A single image serves standalone Docker, Compose and Swarm. Build and publish it for both architectures:
+A single image serves standalone Docker, Compose and Swarm. Published image: `ghcr.io/dhluke/skydock` (`latest` = main, `X.Y.Z` = release tags), built for `linux/amd64` and `linux/arm64` by `.github/workflows/publish-ghcr.yml`.
+
+**GHCR visibility (one-time):** new GHCR packages start private. After the first successful publish, open GitHub → Packages → `skydock` → Package settings → Change visibility → **Public** if the image should be pullable without login. Until then use `docker login ghcr.io` with a token that has `read:packages`.
+
+Self-build for both architectures instead:
 ```bash
 docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/skydock:1.0.0 --push .
 ```
@@ -37,9 +41,10 @@ docker run -d --name skydock --restart unless-stopped --read-only --cap-drop ALL
   -v "$PWD/data":/app/data -v "$PWD/dumps":/app/dumps -v "$PWD/profiles":/app/profiles \
   <registry>/skydock:1.0.0
 ```
-Compose: `cp .env.example .env && docker compose up -d` (uses `compose.yml`; `PORT` from `.env`). Your own art/manifest (`assets/`) can be bind-mounted read-only at `/app/assets`. Local development without building: `node:22-alpine` with `-v "$PWD":/app:ro -w /app node server.js` also works.
+Compose: `docker compose up -d` (pulls the published image; state in named volumes `skydock-data`, `skydock-dumps`, `skydock-profiles`; optional `cp .env.example .env` to set `PORT`, which is the **host** port, the container always listens on 8787). Self-built: `docker compose -f compose.yml -f compose.build.yml up -d --build`. Your own art/manifest (`assets/`) can be bind-mounted read-only at `/app/assets`. Local development without building: `node:22-alpine` with `-v "$PWD":/app:ro -w /app node server.js` also works.
 
 ## Swarm
+Published image: `PORT=8787 DATA_ROOT=/srv/skydock docker stack deploy -c swarm/docker-stack.yml skydock` (create `data dumps profiles` under `DATA_ROOT` on every node, `chown 1000:1000`; state is file-based so keep **one replica** and use shared storage for failover or pin the task to one node). Alternative bind-mounted-code layout:
 `DATA_ROOT=/srv/skydock PORT=8787 docker stack deploy -c swarm/skylander-portal.stack.yml skydock`. Copy the app files into `DATA_ROOT` on a filesystem shared by all nodes (mkdir `data dumps profiles`, uid 1000). Use the same image (or the `node:22-alpine` + bind-mount layout in the stack file). One replica, read-only code mount, memory limit 256 MB. Keep SQLite-style or database data off network filesystems.
 
 ## Clean-flash the Pico W

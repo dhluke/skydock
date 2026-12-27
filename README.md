@@ -4,6 +4,28 @@ A touch-friendly web UI and small Node.js server for a Skylanders-style "Portal 
 
 > **Bring your own assets (BYO).** SkyDock ships **no** Skylanders artwork, dumps, game data or firmware blobs from any game publisher. You supply your own character art and your own NFC dumps, made from figures you own. See [Responsible use](#responsible-use). "Skylanders", "Portal of Power" and related names are trademarks of their respective owners; SkyDock is an independent hobby project, not affiliated with or endorsed by them.
 
+## 2-minute setup
+Pick one. Then open **http://\<host\>:8787** (change the port with `PORT`, see [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md)).
+
+**1. Docker / Compose** (no build, multi-arch `amd64` + `arm64`)
+```bash
+curl -fLO https://raw.githubusercontent.com/dhluke/skydock/main/compose.yml
+docker compose up -d          # pulls ghcr.io/dhluke/skydock:latest; data lives in named volumes
+# or without Compose: docker pull ghcr.io/dhluke/skydock:latest
+```
+Swarm: [`swarm/docker-stack.yml`](swarm/docker-stack.yml) (one replica, file-based state, shared storage or a node pin).
+
+**2. Standalone Node** (Node 18+; macOS, Linux, Windows; no `.exe` or compiled binaries)
+```bash
+git clone https://github.com/dhluke/skydock.git && cd skydock
+node server.js                # Windows PowerShell: node server.js   (listens on 127.0.0.1:8787 by default; set HOST=0.0.0.0 for tablets and the Pico W)
+```
+
+**3. Pico W** (flash once, pair from the UI)
+Download `skydock-picow.uf2` and `SHA256SUMS` from [GitHub Releases](https://github.com/dhluke/skydock/releases/latest), verify the hash (`sha256sum -c --ignore-missing SHA256SUMS`), hold BOOTSEL, plug in, drop the file on the `RPI-RP2` drive, then pair in **Settings → Pico W setup & pairing**. Details: [Pico W firmware](#pico-w-firmware).
+
+> The first release and the container package must exist before these pulls work. If the GHCR package is private, set it to **Public** under GitHub Packages → *skydock* → Package settings once, after the first publish.
+
 ## Features
 * **Two backends** (Settings): **SkyDock** (this server, live) and **Mock portal** (state kept in the browser, no server needed). The mock backend is always available.
 * **Live heartbeat:** the header badge and Settings → Pico W setup & pairing (step 3) show *SkyDock online* while the Pico W heartbeat is fresh (about 15 s) and *Offline* otherwise.
@@ -47,7 +69,7 @@ sha256sum -c --ignore-missing SHA256SUMS      # macOS: shasum -a 256 -c SHA256SU
 * **Optional local copy:** for a self-hosted or Docker bundle you may place `skydock-picow.uf2` in `public/` and `flash_nuke.uf2` in `public/downloads/` (git-ignored). Settings then offers them for download and shows their live SHA-256, which you compare with `SHA256SUMS`.
 
 ## Run it (macOS, Linux, Windows) and Docker
-SkyDock is a plain Node.js script: `node server.js` works the same on macOS, Linux and Windows (PowerShell: `$env:PORT=8787; node server.js`). There are no `.exe`, SEA or other compiled binaries. For containers, one multi-arch image (`linux/amd64`, `linux/arm64`) built from the included `Dockerfile` runs standalone, with Compose (`compose.yml`) or on Docker Swarm (`swarm/skylander-portal.stack.yml`). State is file-based under `data/`, `dumps/` and `profiles/`; set `PORT` to change the listen port. Details, firewall/VLAN notes and examples: [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md).
+SkyDock is a plain Node.js script: `node server.js` works the same on macOS, Linux and Windows (PowerShell: `$env:PORT=8787; node server.js`). There are no `.exe`, SEA or other compiled binaries. For containers, one multi-arch image (`linux/amd64`, `linux/arm64`) built from the included `Dockerfile` runs standalone, with Compose (`compose.yml`) or on Docker Swarm (`swarm/docker-stack.yml`). State is file-based under `data/`, `dumps/` and `profiles/`; set `PORT` to change the listen port. Details, firewall/VLAN notes and examples: [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md).
 
 ## Tests
 ```bash
@@ -67,3 +89,6 @@ SkyDock's own code is MIT-licensed. It relies on [Node.js](https://nodejs.org) (
 
 ## Documents
 [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md) · [`ART_ASSETS.md`](ART_ASSETS.md) · [`ASSETS_GUIDE.md`](ASSETS_GUIDE.md) · [`API.md`](API.md) · [`SECURITY.md`](SECURITY.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) · [`LICENSE`](LICENSE)
+
+## Self-built / air-gapped image
+Build locally instead of pulling: `docker compose -f compose.yml -f compose.build.yml up -d --build`, or `docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/skydock:<tag> --push .`. Publishing to GHCR is done by [`.github/workflows/publish-ghcr.yml`](.github/workflows/publish-ghcr.yml) on `main` and `vX.Y.Z` tags.

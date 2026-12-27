@@ -1,5 +1,6 @@
 # SkyDock: single multi-arch image (linux/amd64, linux/arm64). State is file-based under data/ dumps/ profiles/.
 FROM node:22-alpine
+LABEL org.opencontainers.image.source="https://github.com/dhluke/skydock" org.opencontainers.image.licenses="MIT"
 WORKDIR /app
 COPY package.json ./
 # optional sharp (art upload); prebuilt musl binaries are fetched for the build architecture

@@ -1,0 +1,50 @@
+# SkyDock Swarm stack using the published image.
+#   mkdir -p /srv/skydock/{data,dumps,profiles} && chown -R 1000:1000 /srv/skydock   # on EVERY node that may run it
+#   PORT=8787 DATA_ROOT=/srv/skydock docker stack deploy -c swarm/docker-stack.yml skydock
+# State is file-based (no database): run exactly ONE replica. For failover between nodes, DATA_ROOT must be
+# shared storage (e.g. GlusterFS, NFS, CephFS) mounted at the same path on every node; otherwise pin the task
+# to one node with a placement constraint. Never run two replicas against the same files.
+# If you change PORT, open that TCP port for tablets and the Pico W (see CONFIGURATION_AND_RUN.md).
+version: "3.8"
+services:
+  skydock:
+    image: ghcr.io/dhluke/skydock:latest   # pin a version tag (e.g. :1.0.0) for reproducible deploys
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]   # note: ignored by `docker stack deploy` (warning); other hardening still applies
+    tmpfs: [/tmp]
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      SKYDOCK_DIRECT_URL: "${SKYDOCK_DIRECT_URL:-}"   # set if PORT differs or you use a reverse proxy
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-}"
+    volumes:
+      - type: bind
+        source: ${DATA_ROOT:-/srv/skydock}/data
+        target: /app/data
+      - type: bind
+        source: ${DATA_ROOT:-/srv/skydock}/dumps
+        target: /app/dumps
+      - type: bind
+        source: ${DATA_ROOT:-/srv/skydock}/profiles
+        target: /app/profiles
+    ports:
+      - target: 8787
+        published: ${PORT:-8787}
+        protocol: tcp
+        mode: ingress
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8787/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      replicas: 1
+      # placement:
+      #   constraints: [node.hostname == my-node]   # use when DATA_ROOT is NOT shared storage
+      restart_policy: { condition: any, delay: 5s }
+      update_config: { order: stop-first, failure_action: rollback }
+      resources:
+        limits: { memory: 256M }

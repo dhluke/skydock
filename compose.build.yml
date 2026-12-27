@@ -1,0 +1,6 @@
+# Override for self-built / air-gapped use:
+#   docker compose -f compose.yml -f compose.build.yml up -d --build
+services:
+  skydock:
+    image: skydock:local
+    build: .
