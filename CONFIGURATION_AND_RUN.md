@@ -9,7 +9,7 @@
 If `SKYDOCK_DIRECT_URL` is empty the UI derives the direct URL from the page address and `PORT`.
 
 ### Changing PORT away from 8787
-Everything that reaches the server must be told: (1) host/VLAN firewall: allow TCP `<PORT>` from the Pico W's and tablets' VLAN/subnet to the server and remove the old `8787` rule (e.g. `nft add rule inet filter input tcp dport <PORT> accept` or the equivalent in your router/firewall rule set); (2) reverse-proxy upstream; (3) `SKYDOCK_DIRECT_URL`; (4) the **server URL on the Pico W** (SkyDock-Setup page, or `scripts/configure-picow.py --frontend-url http://<ip>:<PORT>`); (5) Docker/Swarm published port (the stack file follows `PORT`).
+Everything that connects to the SkyDock Server must be told: (1) host/VLAN firewall: allow TCP `<PORT>` from the Pico W's and tablets' VLAN/subnet to the server and remove the old `8787` rule (e.g. `nft add rule inet filter input tcp dport <PORT> accept` or the equivalent in your router/firewall rule set); (2) reverse-proxy upstream; (3) `SKYDOCK_DIRECT_URL`; (4) the **server URL on the Pico W** (SkyDock-Setup page, or `scripts/configure-picow.py --frontend-url http://<ip>:<PORT>`); (5) Docker/Swarm published port (the stack file follows `PORT`).
 
 ## Run locally
 ```bash
@@ -51,12 +51,12 @@ Published image: `PORT=8787 DATA_ROOT=/srv/skydock docker stack deploy -c swarm/
 1. Hold **BOOTSEL**, plug the Pico W into the PC, it mounts as `RPI-RP2`.
 2. Copy Raspberry Pi's official `flash_nuke.uf2` (get it from the [Raspberry Pi "Resetting flash memory" documentation](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html#resetting-flash-memory); not hosted in this repo; wipes flash, incl. any saved Wi-Fi/key). Wait for it to reboot into BOOTSEL again.
 3. Copy `skydock-picow.uf2` (download [skydock-picow.uf2](https://github.com/dhluke/skydock/releases/latest/download/skydock-picow.uf2) and [SHA256SUMS](https://github.com/dhluke/skydock/releases/latest/download/SHA256SUMS), then run `sha256sum -c --ignore-missing SHA256SUMS`; or use your own build; the `/releases/latest/download/...` links work once the first non-draft release is published, with `skydock-picow.uf2`, `SHA256SUMS` and `THIRD_PARTY_NOTICES.md` attached via GitHub Releases, not tracked in Git; if you place it in `public/` it is also offered under **Settings → Pico W setup & pairing**).
-4. It opens the **SkyDock-Setup** Wi-Fi: join it, browse to `http://192.168.4.1` (plain HTTP), enter your Wi-Fi, the server's `http://<ip>:<PORT>` URL, IP mode and USB mode, Save. It reboots and connects with auth OFF. No Wi-Fi password or key is compiled into the firmware.
-5. The header badge shows **SkyDock** when the heartbeat is fresh, **OFFLINE** otherwise.
+4. The Pico W starts a **SkyDock-Setup** Wi-Fi network: join it, browse to `http://192.168.4.1` (plain HTTP), enter your Wi-Fi, the server's `http://<ip>:<PORT>` URL, IP mode and USB mode, Save. It reboots and connects with auth OFF. No Wi-Fi password or key is compiled into the firmware.
+5. The header badge shows **SkyDock** while the Pico W heartbeat is fresh and **OFFLINE** otherwise.
 Reset later: plug in and hold BOOTSEL ~3 s in the first 10 s (setup AP again). Serial fallback: `python3 scripts/configure-picow.py --help` (writes `picow-config.json` with secrets: 0600, git-ignored).
 
 ## API auth (opt-in)
-Settings → **Pico W setup & pairing**, step 3: **Enable + Generate Key** (shown once; store it in a password manager), **Rotate Key**, **Disable Auth**. The key is pushed to the connected Pico W before the server locks; the response says whether the device acknowledged. Alternatively set `SKYDOCK_API_KEY` (env wins over the UI) or `API_AUTH_ENABLED=0`. Use `Authorization: Bearer <key>` or `X-API-Key`. Over plain `http://` the key is visible to anyone sniffing the LAN: use a trusted VLAN or an HTTPS reverse proxy for browsers. The backend dropdown offers **SkyDock** (live) and **Mock portal** (browser-local).
+Settings → **Pico W setup & pairing**, step 3: **Enable + Generate Key** (shown once; store it in a password manager), **Rotate Key**, **Disable Auth**. The key is pushed to the connected Pico W before the server locks; the response says whether the device acknowledged. Alternatively set `SKYDOCK_API_KEY` (env wins over the UI) or `API_AUTH_ENABLED=0`. Use `Authorization: Bearer <key>` or `X-API-Key`. Over plain `http://` the key is visible to anyone sniffing the LAN: use a trusted VLAN or an HTTPS reverse proxy for browsers. The mode selector in Settings offers **SkyDock (Live)**, which connects to your Pico W, and **Mock portal (Demo)**, which keeps state in your browser.
 
 ## Tests
 ```bash
@@ -68,7 +68,7 @@ node tools/validate-art.js
 
 ## Troubleshooting
 * `FATAL: invalid PORT`: use an integer 1-65535. Port in use (`EADDRINUSE`): pick another PORT or stop the other process.
-* UI loads but Pico W shows OFFLINE: wrong server URL/port on the Pico, firewall/VLAN blocking `<PORT>`, or Wi-Fi VLAN mismatch. Check the setup page URL and `curl http://<ip>:<PORT>/api/health`.
+* UI loads but the Pico W shows OFFLINE: wrong server URL or port on the Pico W, firewall/VLAN blocking `<PORT>`, or Wi-Fi VLAN mismatch. Check the setup page URL and `curl http://<ip>:<PORT>/api/health`.
 * 401 after enabling auth: the Pico W missed the key push; reset it (BOOTSEL) and re-pair, or Disable Auth from a logged-in browser.
 * Art upload says "image engine (sharp) is not installed" (503): install `sharp` as above. Uploaded art lives in `data/art/` (already writable in Docker/Swarm); build-time art in `assets/` still works.
 * Missing portraits: run `node tools/validate-art.js`; fix paths in `assets/manifest.json`.

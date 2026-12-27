@@ -1,6 +1,11 @@
 # SkyDock
 
-A touch-friendly web UI and small Node.js server for a Skylanders-style "Portal of Power" built on a Raspberry Pi Pico W. It manages figure slots, profiles/save slots, favorites and your own NFC dumps and artwork, and talks to the Pico W over plain HTTP on your local network.
+SkyDock is a touch-friendly web app for a Skylanders-style "Portal of Power" built on a Raspberry Pi Pico W. It manages figure slots, profiles and save slots, favorites, and your own NFC dumps and artwork.
+
+**How it works:** SkyDock has two parts.
+
+* **SkyDock Server:** the web UI and API. It runs on a computer, NAS or Raspberry Pi, using Docker or Node.js.
+* **Pico W:** the USB portal emulator that plugs into your console. It talks to the SkyDock Server over plain HTTP on your local network.
 
 <p align="center">
   <img src="assets/screenshots/portal-dashboard.webp" alt="SkyDock portal dashboard: five portal slots, element filters and a figure grid" width="900">
@@ -24,19 +29,19 @@ A touch-friendly web UI and small Node.js server for a Skylanders-style "Portal 
 
 | Step | What it does | Jump to |
 |---|---|---|
-| 🐳 **Step 1A — Docker / Compose** (recommended) | Run the server (zero build, multi-arch `amd64` + `arm64`) | [Option A](#option-a-docker--compose) |
-| 🟢 **Step 1B — Standalone Node.js** | Run the server (macOS, Linux, Windows; no `.exe` or compiled binaries) | [Option B](#option-b-standalone-node) |
-| 🔌 **Step 2 — Pico W Firmware** (required for hardware) | One-time flash + UI pairing (skip only if using Mock portal mode) | [Step 2](#step-2-flash-the-pico-w-required-for-hardware) |
+| 🐳 **Step 1A — Docker / Compose** (recommended) | Run the SkyDock Server (no build step, multi-arch `amd64` + `arm64`) | [Option A](#option-a-docker--compose) |
+| 🟢 **Step 1B — Standalone Node.js** | Run the SkyDock Server (macOS, Linux, Windows; no `.exe` or compiled binaries) | [Option B](#option-b-standalone-node) |
+| 🔌 **Step 2 — Pico W Firmware** (required for hardware) | One-time flash, then pair in the UI (skip this if you only use Demo mode) | [Step 2](#step-2-flash-the-pico-w-required-for-hardware) |
 
 ```text
   docker compose up -d      →   open http://<host>:8787   →   flash the Pico W once   →   pair in Settings
-        (or node server.js)           (UI + Mock portal)         (skydock-picow.uf2)       (status: Connected)
+        (or node server.js)           (UI + Demo mode)         (skydock-picow.uf2)       (status: Connected)
 ```
 
 Then open **http://\<host\>:8787** (change the port with `PORT`, see [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md)).
 
 > [!TIP]
-> Just want to try the UI, with no hardware and no server? Open it and choose the **Mock portal** backend in Settings. State stays in your browser.
+> Just want to try the UI with no Pico W? Open the web app and switch to **Mock portal (Demo)** in Settings. Your state stays in your browser.
 
 > [!IMPORTANT]
 > The container package must exist before `docker pull` works. If the GHCR package is private, set it to **Public** once after the first publish: GitHub Packages → *skydock* → Package settings.
@@ -73,7 +78,7 @@ node server.js
 It listens on `127.0.0.1:8787` by default. Set `HOST=0.0.0.0` for tablets and the Pico W. The command is the same in Windows PowerShell.
 
 ### Step 2: Flash the Pico W (required for hardware)
-Already picked Option A or B above? Flash the Pico W once so your console sees the portal (skip this if you're just trying the Mock portal in your browser).
+With the SkyDock Server running (Option A or B), flash the Pico W once so your console sees the portal. Skip this if you are only trying Demo mode in your browser.
 
 1. Download the firmware and checksums:
    * Firmware: [`skydock-picow.uf2`](https://github.com/dhluke/skydock/releases/latest/download/skydock-picow.uf2)
@@ -116,7 +121,7 @@ The same Settings page shows **Art & dump status**, **Upload Character Art** (si
 <p align="center"><img src="assets/screenshots/responsive.webp" alt="Desktop, tablet and phone layouts side by side" width="900"></p>
 
 ## Features
-* **Two backends** (Settings): **SkyDock** (this server, live) and **Mock portal** (state kept in the browser, no server needed). The mock backend is always available.
+* **Live mode vs. Demo mode (Settings):** **SkyDock (Live)** connects this web app to your Pico W hardware portal emulator. **Mock portal (Demo)** keeps state in your browser so you can try the UI, profiles, favorites, and card slots with no Pico W required.
 * **Live heartbeat:** the header badge and Settings → Pico W setup & pairing (step 3) show *SkyDock online* while the Pico W heartbeat is fresh (about 15 s) and *Offline* otherwise.
 * **Non-destructive art overrides:** uploaded art goes to a `data/art/` overlay merged over the immutable base `assets/` (`manifest.json` + `images/`). Base files are never overwritten. Every upload is normalized to a 300 × 300 transparent PNG (fit inside, no crop) with EXIF/metadata stripped, using the optional `sharp` package.
 * **Single and batch art upload:** one figure at a time, or a ZIP (≤ 32 MB, ≤ 150 files). Magic-byte checks (not extensions), pixel-bomb and zip-bomb limits, path-traversal / zip-slip rejection, and a **review queue** for ambiguous filename matches. See [`ART_ASSETS.md`](ART_ASSETS.md).
