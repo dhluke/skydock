@@ -90,6 +90,14 @@ main{padding:.8rem 1rem 3rem}
   .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
   .cols{grid-template-columns:1fr}
 }
+/* portrait tablets (~700-960px): five pads + Clear Portal no longer clip; Clear drops to its own full-width row */
+@media (min-width:700px) and (max-width:960px){
+  .dock{flex-wrap:wrap;gap:.4rem .5rem;padding-left:max(.6rem,env(safe-area-inset-left));padding-right:max(.6rem,env(safe-area-inset-right))}
+  .slots{display:grid;overflow:visible;padding:0;flex:1 1 100%;gap:.3rem}.slot{flex:none}
+  .slot .lbl{font-size:.68rem;letter-spacing:.04em;max-width:100%;line-height:1.15;white-space:normal;overflow-wrap:anywhere}
+  .medal{width:clamp(64px,12vw,96px)}
+  .btn.clear{flex:1 1 100%;min-height:44px}
+}
 @media (min-width:480px) and (max-width:760px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){*,body::before{transition:none!important;animation:none!important}}
 
@@ -178,7 +186,7 @@ main{padding:.8rem 1rem 3rem}
 .artprev{display:flex;gap:1rem;margin:.6rem 0}.artprev .artcur{width:96px;height:96px;object-fit:contain;background:#0f1424;border-radius:8px}.dumpbox select[size]{width:100%;margin:.4rem 0}
 .gnote.bcls{color:#9fe3b0}.gamesel select{min-height:2.4rem}
 
-/* DHN-340: compact filter bar */
+/* ref: compact filter bar */
 .frow{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
 .frow .gamesel select{min-height:48px;max-width:12.5rem}
 .fbtn{min-height:48px}
