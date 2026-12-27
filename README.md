@@ -25,7 +25,9 @@ SkyDock is a touch-friendly web app for a Skylanders-style "Portal of Power" bui
 
 > **Bring your own assets (BYO).** SkyDock ships **no** Skylanders artwork, dumps, game data or firmware blobs from any game publisher. You supply your own character art and your own NFC dumps, made from figures you own. See [Responsible use](#responsible-use). "Skylanders", "Portal of Power" and related names are trademarks of their respective owners; SkyDock is an independent hobby project, not affiliated with or endorsed by them.
 
-## Requirements
+---
+
+## 📋 Requirements
 
 | Category | What you need |
 |---|---|
@@ -38,7 +40,9 @@ SkyDock is a touch-friendly web app for a Skylanders-style "Portal of Power" bui
 
 Pick **one** server option (Docker or Standalone). Hardware is only needed for Live mode.
 
-## Compatibility
+---
+
+## 🎮 Compatibility
 
 ### Consoles & emulators (Pico W USB portal)
 
@@ -67,7 +71,9 @@ Any modern browser on the same local network can control the portal.
 
 See **Requirements** above: Docker (`linux/amd64` and `linux/arm64`), or standalone Node.js 18+ on Windows, macOS and Linux.
 
-## 2-minute setup
+---
+
+## 🚀 2-minute setup
 
 | Step | What it does | Jump to |
 |---|---|---|
@@ -143,7 +149,9 @@ Need a clean slate first? Use Raspberry Pi's official [`flash_nuke.uf2`](https:/
 > [!NOTE]
 > The `/releases/latest/download/...` links work as soon as the first non-draft release is published. The `.uf2`, `SHA256SUMS` and `THIRD_PARTY_NOTICES.md` are attached to that release via GitHub Releases and are not tracked in Git. Details: [Pico W firmware](#pico-w-firmware).
 
-## Showcase
+---
+
+## 🖼️ Showcase
 
 ### Main dashboard
 <p align="center"><img src="assets/screenshots/portal-dashboard.webp" alt="Main dashboard" width="900"></p>
@@ -166,7 +174,9 @@ The same Settings page shows **Art & dump status**, **Upload Character Art** (si
 ### Phone, tablet and desktop
 <p align="center"><img src="assets/screenshots/responsive.webp" alt="Desktop, tablet and phone layouts side by side" width="900"></p>
 
-## Features
+---
+
+## ✨ Features
 * **Live mode vs. Demo mode (Settings):** **SkyDock (Live)** connects this web app to your Pico W hardware portal emulator. **Mock portal (Demo)** keeps state in your browser so you can try the UI, profiles, favorites, and card slots with no Pico W required.
 * **Live heartbeat:** the header badge and Settings → Pico W setup & pairing (step 3) show *SkyDock online* while the Pico W heartbeat is fresh (about 15 s) and *Offline* otherwise.
 * **Non-destructive art overrides:** uploaded art goes to a `data/art/` overlay merged over the immutable base `assets/` (`manifest.json` + `images/`). Base files are never overwritten. Every upload is normalized to a 300 × 300 transparent PNG (fit inside, no crop) with EXIF/metadata stripped, using the optional `sharp` package.
@@ -177,7 +187,9 @@ The same Settings page shows **Art & dump status**, **Upload Character Art** (si
 * **Configurable port:** `PORT` (default 8787, integer 1-65535, invalid values abort startup) and `SKYDOCK_DIRECT_URL`.
 * **Pico W firmware workflow:** flash once, pair from the UI. Plain HTTP only (see [`SECURITY.md`](SECURITY.md) for the trade-off).
 
-## Quick start
+---
+
+## ⚡ Quick start
 ```bash
 cp .env.example .env              # edit; never commit .env
 node server.js                    # Node 18+, no required dependencies
@@ -186,7 +198,9 @@ npm install --omit=dev            # optional: sharp, enables art upload
 ```
 Docker, Compose-style `.env`, Swarm, firewall rules for a custom `PORT`, and the Pico W clean-flash/pairing steps: [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md). HTTP contract: [`API.md`](API.md).
 
-## Pico W firmware
+---
+
+## 🔌 Pico W firmware
 The firmware (`skydock-picow.uf2`) is **not stored in this repository** (no binaries in Git history). It bundles third-party components (Pico SDK, lwIP, TinyUSB, Infineon CYW43 firmware) with their own notice requirements, so it is published only as a **GitHub Release asset** together with `SHA256SUMS` and the licence notices:
 
 | File | Latest release | Pinned (replace `vX.Y.Z`) |
@@ -207,26 +221,37 @@ sha256sum -c --ignore-missing SHA256SUMS      # macOS: shasum -a 256 -c SHA256SU
 ```
 * **Optional local copy:** for a self-hosted or Docker bundle you may place `skydock-picow.uf2` in `public/` and `flash_nuke.uf2` in `public/downloads/` (git-ignored). Settings then offers them for download and shows their live SHA-256, which you compare with `SHA256SUMS`.
 
-## Run it (macOS, Linux, Windows) and Docker
+---
+
+## 🖥️ Run it (macOS, Linux, Windows) and Docker
 SkyDock is a plain Node.js script: `node server.js` works the same on macOS, Linux and Windows (PowerShell: `$env:PORT=8787; node server.js`). There are no `.exe`, SEA or other compiled binaries. For containers, one multi-arch image (`linux/amd64`, `linux/arm64`) built from the included `Dockerfile` runs standalone, with Compose (`compose.yml`) or on Docker Swarm (`swarm/docker-stack.yml`). State is file-based under `data/`, `dumps/` and `profiles/`; set `PORT` to change the listen port. Details, firewall/VLAN notes and examples: [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md).
 
-## Tests
+---
+
+## 🧪 Tests
 ```bash
 for f in server.js art.js auth.js picow.js dumps.js profiles.js presets.js ws.js public/app.js; do node --check $f; done
-for t in auth picow profiles presets crystals port art art-batch; do node test/$t.test.js; done
+for t in auth session picow profiles presets crystals port art art-batch; do node test/$t.test.js; done
 python3 -I test/test_configure_picow.py
 ```
 Tests spawn scratch servers and never touch your `data/`, `dumps/` or `profiles/`.
 
-## Responsible use
+---
+
+## 🤝 Responsible use
 * Only use dumps from figures you own and art you created or are licensed to use. Do not redistribute copyrighted artwork, dumps, or game data.
 * The helper scripts under `tools/` (`fetch_skylander_assets.py`, `gen-library.js`, `map_assets.js`, `build-figure-meta.py`, `validate-art.js`) only work on files **you** supply locally; none of them downloads content. Do not add scrapers for third-party artwork to this project.
 * SkyDock is meant for a trusted local network. Do not expose it to the internet.
 
-## Credits and sources
+---
+
+## 🙏 Credits and sources
 SkyDock's own code is MIT-licensed. It relies on [Node.js](https://nodejs.org) (MIT) and the optional [sharp](https://github.com/lovell/sharp) / libvips image library (Apache-2.0 / LGPL-3.0-or-later). The Pico W firmware builds on the [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) (BSD-3-Clause), [lwIP](https://savannah.nongnu.org/projects/lwip/) (BSD-3-Clause), [TinyUSB](https://github.com/hathach/tinyusb) (MIT) and Infineon's CYW43 Wi-Fi firmware (Infineon Permissive Binary License); `flash_nuke.uf2` comes from Raspberry Pi's `pico-examples`. The NFC dump format follows publicly documented community research, implemented independently. Full notices: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
-## Troubleshooting: Locked Out by API Key
+---
+
+<a id="troubleshooting-locked-out-by-api-key"></a>
+## 🛟 Troubleshooting: Locked Out by API Key
 
 **Symptoms.** The portal shows "API key required" and API calls return `401 {"error":"API key required"}` (`/api/health` and `/api/auth/status` still answer). Usually the browser dropped its session (expired cookie, other browser or profile) and the key was not saved. After a reset the header may also show "PICO W: OFFLINE".
 
@@ -247,24 +272,38 @@ tools/reset-auth.sh --data-dir <DATA> --new-key --restart docker:<container>   #
 * Docker named volume: pass the volume's mountpoint as `--data-dir` (run with `sudo`), e.g. `docker volume inspect -f '{{.Mountpoint}}' <project>_skydock-data`.
 * There is deliberately no HTTP endpoint to read or reset the key.
 
-**The Pico W after a reset.** The Pico W authenticates with its own stored copy of the old key, which the server no longer accepts. While auth is off it keeps working. When you turn auth on again with a new key, the portal pushes the key to the Pico W only if the Pico is eligible: (1) it holds no key (unpaired), (2) it is in pairing mode (hold BOOTSEL ~3 s), or (3) it just authenticated with the current key. After a reset it is none of these (status `needs-reset` in `GET /api/picow/status`), so the new key is saved on the server but the Pico gets 401s and shows OFFLINE. Recovery, in order of preference:
+**The Pico W after a reset (v1.0.1+).** The Pico W has its own **device token**, stored on the server as a separate hash in `device.json`. Resetting, rotating or disabling the admin key does **not** touch it, so a Pico W paired on v1.0.1 or later keeps working through every reset. `tools/reset-auth.sh` never touches `device.json`.
+
+**Pico W paired before v1.0.1 (one-time migration).** Older pairings stored the *admin key* on the Pico W. They keep working unchanged until that key changes. To move one to a device token, do this once: while the Pico W is online and still accepted, click **Rotate Key** in Settings (it receives the device token automatically). If it is already locked out (it holds a key the server no longer accepts, status `needs-reset`): hold **BOOTSEL ~3 s** (pairing mode, `pairing_mode: true` in `GET /api/picow/status`), then click **Re-pair Pico W**. Recovery options, in order of preference:
 
 1. Hold **BOOTSEL ~3 s** (pairing mode, `pairing_mode: true`), **then** use Enable + Generate Key (or Rotate Key) in Settings.
 2. Already offline: hold BOOTSEL ~3 s, then Settings → Rotate Key.
 3. USB serial (if a COM port appears; replug if not): `python3 scripts/configure-picow.py --help` to inspect and re-provision.
 4. Last resort: wipe the flash with `flash_nuke.uf2`, re-flash `skydock-picow.uf2` and redo the SkyDock-Setup Wi-Fi step.
 
+**Sessions, device token and audit log (v1.0.1).**
+* **Remember this browser** (ticked by default on the sign-in sheet) keeps you signed in for **30 days** (`SKYDOCK_SESSION_DAYS`, 1-90) and renews the cookie each time you use the portal; unticked, the session lasts 12 hours. The cookie is `HttpOnly; SameSite=Strict` (plus `Secure` over HTTPS). Rotating or resetting the admin key signs every browser out.
+* **Audit log:** `data/auth-audit.log` (mode 0600, one JSON line per event: `sign-in`, `sign-in-failed`, `sign-out`, `session-expired`, `enable`, `rotate`, `disable`, `reset`, `device-pair`, `device-token-used`, `device-token-rejected`). It records time, source address and a short reason code, and never a key, cookie or hash. Rotates to `auth-audit.log.1` at 1 MB.
+* **Device token scope:** the Pico W token can read state and sync figures (`GET` plus `POST /api/portal/sync/*`). It cannot change settings, auth, art or clear the portal.
+* **Trusted-network mode** (skipping the key on a trusted LAN) is intentionally not implemented; auth stays off by default and opt-in.
+
 | What you see | Likely cause | Fix |
 |---|---|---|
 | Portal asks for a key you do not have | Auth enabled, key not saved | Run `tools/reset-auth.sh`, then enable auth and save the new key |
 | Reset done but still asks for a key | Service not restarted, or `SKYDOCK_API_KEY` set | Restart the service; check the service environment |
-| Pico W "OFFLINE" after enabling/rotating | Pico not eligible for the key push (`needs-reset`) | Hold BOOTSEL ~3 s, then Rotate Key |
+| Pico W "OFFLINE" after enabling/rotating | Paired before v1.0.1 (holds the old admin key), or not eligible for the push (`needs-reset`) | Hold BOOTSEL ~3 s, then **Re-pair Pico W**. Paired on v1.0.1+: should not happen; check Wi-Fi and the firewall row below |
 | `last_http=-1` on the Pico W | Firewall between the Pico's VLAN and the portal | Allow the Pico's VLAN to reach the portal's IP and port (include the Swarm VIP if used) |
 | Header says "Portal: unreachable" | Portal down, or the sign-in page is blocking polling | Check the service; sign in again |
 | "fn is not a function" on Enable | Old UI build | Update to the current `public/app.js` |
+| Sign-in works but you are logged out again a day later | "Remember this browser" was unticked (12 h session), or the key was rotated | Tick **Remember this browser** (30 days by default, renewed on use) |
+| Sign-in modal shows nothing under SIGN IN / says `null` | Old UI build | Update to v1.0.1 and hard-refresh |
 
-## Documents
+---
+
+## 📚 Documents
 [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md) · [`ART_ASSETS.md`](ART_ASSETS.md) · [`ASSETS_GUIDE.md`](ASSETS_GUIDE.md) · [`API.md`](API.md) · [`SECURITY.md`](SECURITY.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) · [`LICENSE`](LICENSE)
 
-## Self-built / air-gapped image
+---
+
+## 🏗️ Self-built / air-gapped image
 Build locally instead of pulling: `docker compose -f compose.yml -f compose.build.yml up -d --build`, or `docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/skydock:<tag> --push .`. Publishing to GHCR is done by [`.github/workflows/publish-ghcr.yml`](.github/workflows/publish-ghcr.yml) on `main` and `vX.Y.Z` tags.

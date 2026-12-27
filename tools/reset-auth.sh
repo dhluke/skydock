@@ -16,7 +16,7 @@ Usage: tools/reset-auth.sh [options]
   --dry-run            show what would happen, change nothing
   --yes                skip the confirmation prompt
   -h, --help           this help
-Default mode removes the stored key (portal becomes OPEN until you re-enable auth in Settings).
+Default mode removes the stored admin key (portal becomes OPEN until you re-enable auth in Settings). The Pico W device token (device.json) is never touched.
 Refuses to run if SKYDOCK_API_KEY is set: unset it / change the service environment instead.
 Exit codes: 0 ok, 1 error, 2 usage, 3 refused (env-managed key), 4 aborted, 5 restart/verify failed.
 USAGE
@@ -106,10 +106,17 @@ if [ $NEWKEY = 1 ]; then
   fi
 fi
 if [ $HAVE = 1 ]; then
-  mv -T -- "$FILE" "$BACKUP"; chmod 600 -- "$BACKUP"
+  mv -T -- "$FILE" "$BACKUP"; [ ! -L "$BACKUP" ] && chmod 600 -- "$BACKUP"
   say "Backed up to $BACKUP (contains the old key hash: keep private)."
 fi
 if [ $NEWKEY = 1 ]; then mv -T -- "$TMP" "$FILE"; TMP=''; fi
+# secret-free audit line (same file the portal writes); device.json (the Pico W device token) is deliberately NOT touched
+AUD=$DATA/auth-audit.log
+if [ ! -L "$AUD" ] && { [ ! -e "$AUD" ] || [ -f "$AUD" ]; }; then
+  new=0; [ -e "$AUD" ] || new=1
+  printf '{"t":"%s","event":"reset","src":"local","reason":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$([ $NEWKEY = 1 ] && echo script-new-key || echo script-clear)" >>"$AUD" 2>/dev/null || say "note: could not write the audit log"
+  if [ $new = 1 ] && [ -n "$OWNER" ] && [ "$OWNER" != "$(id -u):$(id -g)" ]; then chown -h "$OWNER" -- "$AUD" 2>/dev/null || true; fi
+fi
 
 # 3. restart so the cached key is dropped
 restart_ok=0; rc=0
@@ -145,9 +152,11 @@ fi
 if [ $NEWKEY = 1 ]; then
   say ""; say "NEW API KEY (shown once, store it in a password manager; sign in with it, do not paste it in tickets or chat):"
   printf '%s\n' "$KEY"; unset KEY
-  say "The Pico W still holds the OLD key: hold BOOTSEL ~3 s on the Pico, then use Settings -> Rotate Key (see Troubleshooting)."
+  say "A Pico W paired on v1.0.1+ keeps its own device token and needs nothing. A Pico paired on an older version still holds the OLD admin key:"
+  say "hold BOOTSEL ~3 s on it, then Settings -> Re-pair Pico W (see Troubleshooting)."
 else
   say ""; say "!! The portal is OPEN to anyone on the network until you enable auth again."
-  say "   Do it now: Settings -> API auth -> Enable + Generate Key (hold BOOTSEL on the Pico W ~3 s first so it receives the key)."
+  say "   Do it now: Settings -> API auth -> Enable + Generate Key. A Pico W paired on v1.0.1+ is unaffected (its device token is kept);"
+  say "   an older pairing needs BOOTSEL held ~3 s first so the Pico can receive its new token."
 fi
 exit $rc

@@ -168,7 +168,8 @@ async function loadLibrary(){ try { figures = ((await api().library()).figures |
 
 // ---------- sheet
 function openSheet(title, ...body){ $('sheetBody').replaceChildren(h("h2", null, title), ...body.filter(x => x != null && x !== false)); $('sheetBg').hidden = false; }
-function closeSheet(){ $('sheetBg').hidden = true; $('sheetBody').replaceChildren();   // drops any one-time API key shown in the sheet
+let keyHold = false;   // v1.0.1: a freshly generated key is on screen: the sheet cannot be closed until "I saved this key" is ticked
+function closeSheet(){ if (keyHold) { toast('Save your key first, then tick "I saved this key"', true); return; } $('sheetBg').hidden = true; $('sheetBody').replaceChildren();   // drops any one-time API key shown in the sheet
   if (typeof stopPicowLive === 'function') stopPicowLive(); }
 $('sheetX').onclick = closeSheet; $('sheetBg').addEventListener('click', e => { if (e.target.id === 'sheetBg') closeSheet(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
@@ -382,18 +383,21 @@ async function copyText(text, input){
 let loginOpen = false;
 function showLogin(msg){
   if (loginOpen) return; loginOpen = true;
-  const key = h('input', { type:'password', autocomplete:'off', placeholder:'API key', 'aria-label':'API key' }), note = h('p', { class:'warn' }, msg || 'This portal requires an API key.');
+  const key = h('input', { type:'password', autocomplete:'off', placeholder:'API key', 'aria-label':'API key' }), note = h('p', { class:'warn' }, typeof msg === 'string' && msg ? msg : 'This portal requires an API key.'), rem = h('input', { type:'checkbox', id:'rememberBrowser', checked:true });   // v1.0.1: note is always a real string, never null
   const go = async () => {
-    try { const r = await fetch('/api/auth/login', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ key:key.value }) }); const j = await r.json().catch(() => ({}));
-      if (!r.ok) { note.textContent = j.error || 'HTTP ' + r.status; key.select(); return; }
+    try { const r = await fetch('/api/auth/login', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ key:key.value, remember:rem.checked }) }); const j = await r.json().catch(() => ({}));
+      if (!r.ok) { note.textContent = String(j.error || 'Sign-in failed (HTTP ' + r.status + ')'); key.select(); return; }
       key.value = ''; loginOpen = false; closeSheet(); toast('Signed in'); await boot();
     } catch { note.textContent = 'Cannot reach portal'; } };
   key.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
   openSheet('API key required', note, h('div', { class:'field' }, h('label', null, 'API key'), key),
+    h('label', { class:'hint', style:'display:flex;gap:.5rem;align-items:center' }, rem, 'Remember this browser (stay signed in for ' + (window.__rememberDays || 30) + ' days, renewed each time you use it)'),
     h('div', { class:'row' }, h('button', { class:'btn primary', on:{ click:go } }, 'Sign in')),
+    h('p', { class:'hint' }, 'Locked out or lost the key? Keys cannot be recovered, only reset by whoever runs the server. See ', h('a', { href:'https://github.com/dhluke/skydock#troubleshooting-locked-out-by-api-key', target:'_blank', rel:'noopener noreferrer' }, 'Troubleshooting: Locked Out by API Key'), ' in the README (', h('code', null, 'tools/reset-auth.sh'), ').'),
     httpKeyWarning() ? h('p', { class:'warn' }, '⚠ This page is served over plain HTTP: the key travels unencrypted and can be read by anyone on the same network. Use only on a trusted LAN, or put the portal behind HTTPS.') : null);
   setTimeout(() => { key.focus(); const bg = $('sheetBg'); new MutationObserver((_, ob) => { if (bg.hidden) { loginOpen = false; ob.disconnect(); } }).observe(bg, { attributes:true, attributeFilter:['hidden'] }); }, 0);
 }
+function dlKey(k){ const a = h('a', { href:URL.createObjectURL(new Blob(['SkyDock API key (keep private, do not share):\n' + k + '\n'], { type:'text/plain' })), download:'skydock-api-key.txt' }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
 function showHttpBanner(on){
   let b = $('httpWarn'); if (!on) { if (b) b.remove(); return; }
   if (!b) { b = h('div', { id:'httpWarn', class:'warn', role:'alert', style:'margin:0;padding:.4rem .8rem;text-align:center' }, '⚠ API key in use over plain HTTP: bearer keys can be intercepted on shared networks. Use a trusted LAN or HTTPS.'); document.body.prepend(b); }
@@ -427,13 +431,14 @@ async function settings(){
   const directUrl = S.frontend.direct_url || (location.protocol === 'http:' ? location.origin : `http://${location.hostname}:${S.frontend.listen_port}`);   // Pico W is http-only: never the https/proxy origin
   // used by drawPicow() step 3 ("Enable + Generate Key", Rotate, Disable): must live in the settings() scope
   let authBusy = false;                                   // blocks double clicks while a key push (up to ~12 s) is in flight
-  const act = async action => { if (authBusy) return; authBusy = true; try { toast('Working… (pushing to Pico W if connected)'); const r = await sj('POST', '/api/settings/auth', { action }); S.auth = r.auth; fresh = r.key || null; if (r.picow && r.picow.status) S.picow = r.picow.status; pushMsg = pushOutcome(action, r.picow); drawUrl(); drawPicow(); showHttpBanner(S.auth.enabled && httpKeyWarning()); toast((action === 'disable' ? 'API auth disabled' : 'New key generated: copy it now') + ' · ' + pushMsg.text, pushMsg.level !== 'ok'); } catch (e) { toast(e.message, true); } finally { authBusy = false; } };
+  const act = async action => { if (authBusy) return; authBusy = true; try { toast('Working… (pushing to Pico W if connected)'); const r = await sj('POST', '/api/settings/auth', { action }); S.auth = r.auth; fresh = r.key || null; keyHold = !!fresh; if (r.picow && r.picow.status) S.picow = r.picow.status; pushMsg = pushOutcome(action, r.picow); drawUrl(); drawPicow(); showHttpBanner(S.auth.enabled && httpKeyWarning()); toast((action === 'disable' ? 'API auth disabled' : action === 'pair-device' ? 'Pico W device token re-issued' : 'New key generated: copy it now') + ' · ' + pushMsg.text, pushMsg.level !== 'ok'); } catch (e) { toast(e.message, true); } finally { authBusy = false; } };
   const snip = (label, text) => { const ta = h('input', { readonly:true, value:text, 'aria-label':label, style:'width:100%;font:.8rem monospace' }); return h('div', { class:'field' }, h('label', null, label), h('div', { class:'row' }, ta, h('button', { class:'btn mini', on:{ click:() => copyText(text, ta) } }, 'Copy'))); };
   let pushMsg = null, usbBusy = false;
   const pushOutcome = (action, pw) => {
     if (!pw) return { level:'info', text:'' };
-    if (pw.acked) return { level:'ok', text: action === 'disable' ? 'Pico W confirmed: key cleared' : 'Pico W confirmed: new key saved on the device' };
-    const why = { offline:'Pico W is offline', 'needs-reset':'Pico W holds a key this server does not accept', 'not-claimed':'Pico W did not pick up the update in time', 'no-ack':'Pico W did not confirm the update', 'auth-off':'' }[pw.reason] || 'Pico W not updated';
+    if (pw.acked) return { level:'ok', text: action === 'disable' ? 'Pico W confirmed: key cleared' : 'Pico W confirmed: device token saved on the device' };
+    if (pw.reason === 'device-token-unchanged' || pw.reason === 'device-token-kept') return { level:'ok', text:'Pico W unaffected: it uses its own device token' };
+    const why = { offline:'Pico W is offline', 'needs-reset':'Pico W holds a key this server does not accept', 'not-claimed':'Pico W did not pick up the update in time', 'no-ack':'Pico W did not confirm the update', 'auth-off':'', 'device-token-unchanged':'', 'device-token-kept':'' }[pw.reason] || 'Pico W not updated';
     return { level:'warn', text: why ? why + ': pair it manually (hold BOOTSEL ~3 s, then use the setup page or the USB fallback below)' : '' };
   };
   const ago = iso => { if (!iso) return null; const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)); return s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; };
@@ -472,11 +477,16 @@ async function settings(){
       pillRow,
       h('div', { class:'row' },
         !a.configured ? h('button', { class:'btn primary', on:{ click:() => act('enable') } }, 'Enable + Generate Key') : null,
-        a.configured && !a.managed_by_env ? h('button', { class:'btn', on:{ click:() => { if (confirm('Rotate the key? A connected Pico W is updated automatically.')) act('rotate'); } } }, 'Rotate Key') : null,
+        a.configured && !a.managed_by_env ? h('button', { class:'btn', on:{ click:() => { if (confirm('Rotate the key? The Pico W keeps working: it uses its own device token (the first rotation after upgrading also migrates an older Pico).')) act('rotate'); } } }, 'Rotate Key') : null,
+        a.enabled ? h('button', { class:'btn', title:'Issue a new Pico W device token (new or re-flashed Pico). The admin key does not change.', on:{ click:() => { if (confirm('Re-pair the Pico W? Hold BOOTSEL ~3 s on a Pico that is not yet paired, or keep a paired one online. The admin key is unchanged.')) act('pair-device'); } } }, 'Re-pair Pico W') : null,
         a.configured && !a.managed_by_env ? h('button', { class:'btn danger', on:{ click:() => { if (confirm('Disable API authentication? A connected Pico W is told to forget its key.')) act('disable'); } } }, 'Disable Auth') : null),
       a.managed_by_env ? h('p', { class:'hint' }, 'The key comes from the server environment (SKYDOCK_API_KEY): it cannot be pushed to the Pico W from here. Use the USB fallback.') : null,
-      fresh ? h('p', { class:'warn' }, 'Copy this key now. It is stored on the server only as a hash and will not be shown again.') : null,
-      fresh ? snip('New API key', fresh) : null,
+      fresh ? h('div', { class:'keybox', style:'border:2px solid #ffd37a;border-radius:10px;padding:.7rem;margin:.5rem 0' },
+        h('p', { class:'warn' }, 'Save this key now. It is stored on the server only as a hash and will never be shown again.'),
+        snip('New API key', fresh),
+        h('div', { class:'row' }, h('button', { class:'btn mini', on:{ click:() => dlKey(fresh) } }, 'Download .txt')),
+        h('label', { class:'hint', style:'display:flex;gap:.5rem;align-items:center' }, h('input', { type:'checkbox', id:'keySaved', on:{ change:e => { $('keyDone').disabled = !e.target.checked; } } }), 'I saved this key'),
+        h('div', { class:'row' }, h('button', { class:'btn primary', id:'keyDone', disabled:true, on:{ click:() => { if (!$('keySaved').checked) return; fresh = null; keyHold = false; drawPicow(); toast('Key hidden'); } } }, 'Done'))) : null,
       a.enabled ? [snip('Authorization header', `Authorization: Bearer ${fresh || '<your-key>'}`), snip('X-API-Key header', `X-API-Key: ${fresh || '<your-key>'}`)] : null,
       a.enabled ? h('div', { class:'row' }, h('button', { class:'btn mini', on:{ click:async () => { try { await fetch('/api/auth/logout', { method:'POST' }); } catch {} location.reload(); } } }, 'Sign out this browser')) : null,
       pushMsg && pushMsg.text ? h('p', { class: pushMsg.level === 'ok' ? 'good' : 'warn', role:'status' }, (pushMsg.level === 'ok' ? '✔ ' : '⚠ ') + pushMsg.text) : null,

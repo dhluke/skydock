@@ -8,7 +8,7 @@
 version: "3.8"
 services:
   skydock:
-    image: ghcr.io/dhluke/skydock:latest   # pin a version tag (e.g. :1.0.0) for reproducible deploys
+    image: ghcr.io/dhluke/skydock:latest   # pin a version tag (e.g. :1.0.1) for reproducible deploys
     user: "1000:1000"
     read_only: true
     cap_drop: [ALL]

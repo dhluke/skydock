@@ -142,50 +142,90 @@ async function e2e() {
   let S = (await req(base, 'GET', '/api/settings')).j;
   ok(S.picow.online && S.picow.state === 'connected' && S.picow.fw === 'sim-1' && S.picow.auth_configured === false, 'e2e: Pico shows Connected, unpaired, fw reported');
 
-  // Enable: key pushed to the unpaired Pico BEFORE the server locks
+  // Enable: a DEVICE TOKEN (not the admin key) is pushed to the unpaired Pico BEFORE the server locks
+  const B = k => ({ Authorization: 'Bearer ' + k });
   const en = await req(base, 'POST', '/api/settings/auth', { headers: J, body: '{"action":"enable"}' });
-  ok(en.code === 200 && en.j.key && en.j.picow.acked === true && en.j.picow.delivered === true, 'e2e: Enable + Generate Key pushed to the Pico and acked');
-  ok(st.key === en.j.key, 'e2e: Pico stored exactly the generated key');
+  ok(en.code === 200 && en.j.key && en.j.picow.acked === true && en.j.picow.delivered === true, 'e2e: Enable pushed a device token to the Pico and it acked');
+  ok(st.key && st.key !== en.j.key, 'e2e: Pico stores a device token that is NOT the admin key');
   ok((await req(base, 'GET', '/api/slots')).code === 401, 'e2e: server locked after the push');
   await wait(400);
-  S = (await req(base, 'GET', '/api/settings', { headers: { Authorization: 'Bearer ' + en.j.key } })).j;
-  ok(S.picow.state === 'synced' && S.picow.fingerprint === S.auth.fingerprint, 'e2e: Auth Synced (Pico fingerprint == server fingerprint)');
-  ok(!JSON.stringify(S).includes(en.j.key) && !s.out.includes(en.j.key), 'e2e: key never in status or server log');
-  ok(!(await req(base, 'GET', '/api/settings', { headers: { Authorization: 'Bearer ' + en.j.key } })).t.includes(st.key.slice(0, 20)), 'e2e: key not echoed by status');
-
-  // unauthenticated caller cannot claim or ack
+  S = (await req(base, 'GET', '/api/settings', { headers: B(en.j.key) })).j;
+  ok(S.picow.state === 'synced' && S.picow.fingerprint === S.auth.device_fingerprint && S.picow.fingerprint !== S.auth.fingerprint, 'e2e: Auth Synced against the device fingerprint');
+  ok(!JSON.stringify(S).includes(en.j.key) && !JSON.stringify(S).includes(st.key) && !s.out.includes(en.j.key) && !s.out.includes(st.key), 'e2e: neither key nor device token in status or server log');
+  ok((await req(base, 'GET', '/api/slots', { headers: B(st.key) })).code === 200, 'e2e: device token can read slots');
+  ok((await req(base, 'GET', '/api/settings', { headers: B(st.key) })).code === 403, 'e2e: device token cannot read settings');
+  ok((await req(base, 'POST', '/api/settings/auth', { headers: Object.assign(B(st.key), J), body: '{"action":"disable"}' })).code === 403, 'e2e: device token cannot disable auth');
+  ok((await req(base, 'POST', '/api/clear', { headers: B(st.key) })).code === 403, 'e2e: device token cannot clear the portal');
   { const r = await req(base, 'POST', '/api/picow/provision', { headers: { 'X-SkyDock-Device': 'picow' } }); ok(r.code === 200 && r.j.pending === false && !r.t.includes('key'), 'e2e: unauthenticated provision claim yields nothing'); }
   ok((await req(base, 'POST', '/api/picow/ack', { headers: { 'X-SkyDock-Device': 'picow', 'X-API-Key': 'wrong-wrong-wrong-wrong' } })).code === 409, 'e2e: ack with nothing pending refused');
 
-  // Rotate with the Pico authenticated by the old key
-  const B = k => ({ Authorization: 'Bearer ' + k });
+  // Rotate the admin key: the Pico is not touched and keeps working with the SAME device token
+  const tok0 = st.key;
   const rot = await req(base, 'POST', '/api/settings/auth', { headers: Object.assign(B(en.j.key), J), body: '{"action":"rotate"}' });
-  ok(rot.code === 200 && rot.j.picow.acked && st.key === rot.j.key && rot.j.key !== en.j.key, 'e2e: Rotate pushed new key through the old-key session and acked');
+  ok(rot.code === 200 && rot.j.key !== en.j.key && rot.j.picow.reason === 'device-token-unchanged' && st.key === tok0, 'e2e: Rotate does not touch the Pico (device token unchanged)');
+  ok((await req(base, 'GET', '/api/slots', { headers: B(en.j.key) })).code === 401, 'e2e: old admin key rejected after rotate');
   await wait(400); ok((await dev.poll()) === 200, 'e2e: Pico keeps working after rotation (no lockout)');
+  S = (await req(base, 'GET', '/api/settings', { headers: B(rot.j.key) })).j; ok(S.picow.state === 'synced', 'e2e: Pico still Synced after rotation');
 
-  // Pairing refused when device already holds a key and the server does not know it
+  // Online re-pair of a v1.0.1 Pico (not in BOOTSEL): must be acked (AGY F-4), and the device token has no WebSocket scope (AGY F-1)
+  { const before = st.key; const rpo = await req(base, 'POST', '/api/settings/auth', { headers: Object.assign(B(rot.j.key), J), body: '{"action":"pair-device"}' });
+    ok(rpo.code === 200 && rpo.j.picow.acked && st.key !== before, 'e2e: online re-pair of a device-token Pico is acked and rotates the token');
+    ok(!rpo.t.includes(st.key), 'e2e: pair-device response does not leak the token');
+    const wsTry = (hdr) => new Promise(res => { const r = http.request(new URL('/ws', base), { headers: Object.assign({ Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': crypto.randomBytes(16).toString('base64') }, hdr) }); r.on('upgrade', (rs, sock) => { sock.destroy(); res(101); }); r.on('response', rs => { rs.resume(); res(rs.statusCode); }); r.on('error', () => res(0)); r.end(); });
+    ok((await wsTry(B(st.key))) === 403, 'e2e: device token refused on /ws');
+    ok((await wsTry(B(rot.j.key))) === 101, 'e2e: admin key still accepted on /ws');
+    // logout flood must not grow the audit log (AGY F-5)
+    const lf = path.join(tmp, 'data', 'auth-audit.log'), n0 = fs.statSync(lf).size; for (let i = 0; i < 20; i++) await req(base, 'POST', '/api/auth/logout'); ok(fs.statSync(lf).size === n0, 'e2e: unauthenticated logout does not write to the audit log');
+    await wait(100); }
+
+  // Audit log: events recorded, zero secrets
+  { const log = fs.readFileSync(path.join(tmp, 'data', 'auth-audit.log'), 'utf8');
+    ok(/"event":"enable"/.test(log) && /"event":"rotate"/.test(log) && /"event":"device-token-used"/.test(log), 'e2e: audit log has enable / rotate / device-token-used');
+    ok(![en.j.key, rot.j.key, tok0, sha(en.j.key), sha(rot.j.key), sha(tok0)].some(v => log.includes(v)), 'e2e: audit log contains no key, token or hash'); }
+
+  // Pairing refused when the device holds a token the server does not know; allowed in BOOTSEL pairing mode
   stop(); const stale = { key: 'Z'.repeat(43) }, dev2 = pico(base, stale); await dev2.poll();
   S = (await req(base, 'GET', '/api/settings', { headers: B(rot.j.key) })).j;
-  ok(S.picow.state === 'unpaired', 'e2e: a Pico with the wrong key shows Unpaired');
-  const rot2 = await req(base, 'POST', '/api/settings/auth', { headers: Object.assign(B(rot.j.key), J), body: '{"action":"rotate"}' });
-  ok(rot2.code === 200 && !rot2.j.picow.delivered && rot2.j.picow.reason === 'needs-reset', 'e2e: stale-key Pico not pushed to; UI told it needs reset/pairing');
-  // ... but the same stale Pico in BOOTSEL pairing mode can be re-paired from Settings
+  ok(S.picow.state === 'unpaired', 'e2e: a Pico with the wrong token shows Unpaired');
+  const rp1 = await req(base, 'POST', '/api/settings/auth', { headers: Object.assign(B(rot.j.key), J), body: '{"action":"pair-device"}' });
+  ok(rp1.code === 200 && !rp1.j.picow.delivered && rp1.j.picow.reason === 'needs-reset', 'e2e: stale Pico not pushed to; UI told it needs reset/pairing');
   stale.pairing = true; await dev2.poll(); const stopP = dev2.loop();
-  const rot3 = await req(base, 'POST', '/api/settings/auth', { headers: Object.assign(B(rot2.j.key), J), body: '{"action":"rotate"}' });
-  ok(rot3.code === 200 && rot3.j.picow.acked && stale.key === rot3.j.key, 'e2e: Pico in pairing mode (stale key) re-paired from Settings'); stopP();
-  rot2.j.key = rot3.j.key; stale.pairing = false;
+  const rp2 = await req(base, 'POST', '/api/settings/auth', { headers: Object.assign(B(rot.j.key), J), body: '{"action":"pair-device"}' });
+  ok(rp2.code === 200 && rp2.j.picow.acked && stale.key !== 'Z'.repeat(43), 'e2e: Pico in pairing mode re-paired (new device token)'); stopP(); stale.pairing = false;
+  ok((await req(base, 'GET', '/api/slots', { headers: B(stale.key) })).code === 200 && (await req(base, 'GET', '/api/slots', { headers: B(tok0) })).code === 401, 'e2e: new device token works, old one revoked');
 
-  // Disable: Pico was re-paired manually; back to authenticated
-  const goodKey = rot2.j.key; stale.key = goodKey; stale.pairing = false; await dev2.poll(); await wait(100);
-  const stop2 = dev2.loop();
-  const dis = await req(base, 'POST', '/api/settings/auth', { headers: Object.assign(B(goodKey), J), body: '{"action":"disable"}' });
-  ok(dis.code === 200 && dis.j.picow.acked && stale.key === '', 'e2e: Disable pushed a clear to the Pico and it acked');
+  // Disable admin auth: the Pico keeps its device token
+  const stop2 = dev2.loop(), tok1 = stale.key;
+  const dis = await req(base, 'POST', '/api/settings/auth', { headers: Object.assign(B(rot.j.key), J), body: '{"action":"disable"}' });
+  ok(dis.code === 200 && dis.j.picow.reason === 'device-token-kept' && stale.key === tok1, 'e2e: Disable keeps the Pico device token');
   ok((await req(base, 'GET', '/api/slots')).code === 200, 'e2e: API open after disable');
+  stop2();
+
+  // Reset path: auth.json removed (what tools/reset-auth.sh does) + restart => device.json survives, a new admin key does not orphan the Pico
+  s.kill(); await wait(300); fs.renameSync(path.join(tmp, 'data', 'auth.json'), path.join(tmp, 'data', 'auth.json.bak')); const sR = start(); await wait(800);
+  ok(fs.existsSync(path.join(tmp, 'data', 'device.json')), 'e2e: device.json survives an auth reset');
+  const en3 = await req(base, 'POST', '/api/settings/auth', { headers: J, body: '{"action":"enable"}' });
+  ok(en3.code === 200 && en3.j.picow.reason !== 'x' && (await req(base, 'GET', '/api/slots', { headers: B(tok1) })).code === 200, 'e2e: after reset + new admin key the old device token still works');
+  sR.kill(); await wait(300);
+
+  // Legacy pairing (pre-1.0.1): the Pico holds the ADMIN key. It must keep working, and migrate to a device token on the next rotate
+  fs.rmSync(tmp + '/data', { recursive: true, force: true }); fs.mkdirSync(tmp + '/data', { mode: 0o700 });
+  const legacyKey = 'L'.repeat(43); fs.writeFileSync(tmp + '/data/auth.json', JSON.stringify({ hash: sha(legacyKey), at: new Date().toISOString() }), { mode: 0o600 });
+  const sL = start(); await wait(800); const lg = { key: legacyKey }, dev3 = pico(base, lg); const stop3 = dev3.loop(); await wait(500);
+  ok((await dev3.poll()) === 200, 'legacy: a Pico holding the admin key still works');
+  S = (await req(base, 'GET', '/api/settings', { headers: B(legacyKey) })).j; ok(S.picow.state === 'synced' && S.auth.device_token === false, 'legacy: shown Synced before migration');
+  const mig = await req(base, 'POST', '/api/settings/auth', { headers: Object.assign(B(legacyKey), J), body: '{"action":"rotate"}' });
+  ok(mig.code === 200 && mig.j.picow.acked && lg.key !== legacyKey && lg.key !== mig.j.key, 'legacy: first rotate migrates the Pico to a device token');
+  await wait(400); ok((await dev3.poll()) === 200 && (await req(base, 'GET', '/api/slots', { headers: B(legacyKey) })).code === 401, 'legacy: Pico works with its token, old key dead');
+  stop3(); sL.kill(); await wait(200);
 
   // Pico offline at enable time -> warning, still enabled
-  stop2(); s.kill(); await wait(300); const s2 = start(); await wait(800);   // fresh server: no Pico has been seen
+  fs.rmSync(tmp + '/data', { recursive: true, force: true }); fs.mkdirSync(tmp + '/data', { mode: 0o700 }); const s2 = start(); await wait(800);   // fresh server: no Pico has been seen
   const en2 = await req(base, 'POST', '/api/settings/auth', { headers: J, body: '{"action":"enable"}' });
   ok(en2.code === 200 && en2.j.key && en2.j.picow.delivered === false && en2.j.picow.reason === 'offline', 'e2e: offline/silent Pico -> clear warning, auth still enabled', JSON.stringify(en2.j.picow));
+  // limiter covers /api/auth/status and gated routes before the credential is evaluated (AGY F-2)
+    for (let i = 0; i < 11; i++) await req(base, 'GET', '/api/auth/status', { headers: B('wrong-wrong-wrong-' + i) });
+    ok((await req(base, 'GET', '/api/auth/status', { headers: B(en2.j.key) })).code === 429 && (await req(base, 'GET', '/api/slots', { headers: B(en2.j.key) })).code === 429, 'e2e: after 10 failures even a valid key is throttled on /api/auth/status and /api/slots');
   s2.kill(); await wait(200); fs.rmSync(tmp, { recursive: true, force: true });
 }
 

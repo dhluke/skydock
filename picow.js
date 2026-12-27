@@ -32,14 +32,14 @@ module.exports = function init({ auth, onChange = () => {}, now = Date.now, ackT
     if (!online()) return { ok: false, reason: 'offline' };
     if (!dev.fp) return { ok: true, why: 'unpaired' };
     if (dev.pairing) return { ok: true, why: 'pairing-mode' };
-    if (auth.enabled() && dev.how === 'key') return { ok: true, why: 'current-key' };
+    if (auth.enabled() && (dev.how === 'key' || dev.how === 'device')) return { ok: true, why: 'current-key' };
     return { ok: false, reason: 'needs-reset' };   // device holds a key the server does not accept: hold BOOTSEL ~3 s or use USB
   }
 
   function view() {
     const on = online(), a = auth.status(), has = !!(dev && dev.fp);
     let state = 'offline';
-    if (on) state = a.enabled ? (has && dev.fp === a.fingerprint ? 'synced' : 'unpaired') : 'connected';
+    if (on) state = a.enabled ? (has && (dev.fp === a.device_fingerprint || (!a.device_token && dev.fp === a.fingerprint)) ? 'synced' : 'unpaired') : 'connected';   // v1.0.1: the device token is what the Pico holds; before migration it still holds the admin key
     return {
       online: on, state, fw: dev ? dev.fw : null, ip: dev ? dev.ip : null, last_seen: dev ? new Date(dev.seen).toISOString() : null,
       auth_configured: has, fingerprint: has ? dev.fp : null, pairing_mode: !!(dev && dev.pairing),
@@ -53,7 +53,7 @@ module.exports = function init({ auth, onChange = () => {}, now = Date.now, ackT
     if (String(req.headers['x-skydock-device'] || '') !== 'picow') return false;
     const fp = String(req.headers['x-skydock-key'] || '').toLowerCase();
     // SecOps F-5: while a key-authenticated device is online, an unauthenticated request from another address must not replace it (no spoofing, no claiming a rotating key)
-    if (auth.enabled() && !how && dev && dev.how === 'key' && online() && dev.ip !== addr(req)) return false;
+    if (auth.enabled() && !how && dev && (dev.how === 'key' || dev.how === 'device') && online() && dev.ip !== addr(req)) return false;
     dev = { seen: now(), ip: addr(req), fw: clean(req.headers['x-skydock-fw'], 24) || null, fp: FP_RE.test(fp) ? fp : null,
       pairing: req.headers['x-skydock-pair'] === '1', how };
     emit(); return true;
@@ -66,7 +66,7 @@ module.exports = function init({ auth, onChange = () => {}, now = Date.now, ackT
   function advertise(req, how) {
     if (!pending || pending.claimed || String(req.headers['x-skydock-device'] || '') !== 'picow') return false;
     if (!how && req.headers['x-skydock-pair'] !== '1') return false;
-    if (pending.why === 'current-key' && how !== 'key') return false;   // SecOps F-5: an authenticated rotation/disable is delivered only to a request carrying the current key
+    if (pending.why === 'current-key' && how !== 'key' && how !== 'device') return false;   // SecOps F-5: an authenticated rotation/disable is delivered only to a request carrying the current key
     return eligibility().ok;
   }
 
@@ -95,7 +95,7 @@ module.exports = function init({ auth, onChange = () => {}, now = Date.now, ackT
     if (!pending || pending.claimed) return { pending: false };
     if (!touch(req, how) || !advertise(req, how)) return { pending: false };
     pending.claimed = true; pending.claimIp = addr(req);
-    const out = { pending: true, action: pending.action, verified: how === 'key' };   // `verified`: this request carried a valid current key
+    const out = { pending: true, action: pending.action, verified: how === 'key' || how === 'device' };   // `verified`: this request carried a valid current key
     if (pending.action === 'set') out.key = pending.key;
     pending.key = null;                                  // single use
     emit(); return out;
@@ -107,7 +107,7 @@ module.exports = function init({ auth, onChange = () => {}, now = Date.now, ackT
     if (p.action === 'set') {
       if (typeof presentedKey !== 'string' || !presentedKey) return false;
       const h = sha(presentedKey); if (h.length !== p.hash.length || !crypto.timingSafeEqual(h, p.hash)) return false;
-    } else if (auth.enabled() && presentedKey && !auth.keyOk(presentedKey)) return false;
+    } else if (auth.enabled() && presentedKey && !auth.keyOk(presentedKey) && !auth.deviceOk(presentedKey)) return false;
     p.finish(true); return true;
   }
 

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.0.1
+* **Remember this browser:** sliding sessions (default 30 days, `SKYDOCK_SESSION_DAYS` 1-90, renewed on use); unticked = 12 h.
+* **Pico W device token:** the Pico W now has its own token (`data/device.json`, hash only), independent of the admin key. Rotating, resetting or disabling the admin key no longer knocks the Pico offline. Older pairings keep working and migrate on the next Rotate Key (or **Re-pair Pico W**). The token is limited to reading state and figure sync.
+* **Secret-free auth audit log** (`data/auth-audit.log`): sign-in, session-expired, rotate, reset, device-token-used/rejected and more. Never contains keys, cookies or hashes.
+* **Save-the-key sheet:** Copy, Download `.txt` and an "I saved this key" confirmation are required before the sheet closes.
+* Fix: the "API key required" modal no longer shows a literal `null`; it now points locked-out admins to the troubleshooting section.
 * `tools/reset-auth.sh`: break-glass reset for a lost API key (backs up `auth.json`, optional `--new-key`, restart + verify, `--dry-run`).
 * Docs: "Troubleshooting: Locked Out by API Key" and a lowercase `http://` warning for the SkyDock-Setup page.
 

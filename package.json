@@ -1,5 +1,6 @@
 {
   "name": "skydock",
+  "version": "1.0.1",
   "private": true,
   "license": "MIT",
   "description": "SkyDock portal. No required dependencies; sharp is OPTIONAL (enables Settings -> Upload Character Art).",

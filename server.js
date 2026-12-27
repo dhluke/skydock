@@ -113,18 +113,31 @@ async function settingsApi(req, res, url) {
     const b = await readBody(req);
     if (b.action === 'enable' || b.action === 'rotate') {
       if (auth.envManaged()) throw fail(409, 'key is managed by the SKYDOCK_API_KEY environment variable');
-      const key = auth.generate();                                  // not active yet: push to the Pico W first, then lock out unauthenticated traffic
-      const push = await picow.push('set', key);                    // resolves { delivered, acked, reason }; never rejects on an offline device
+      const key = auth.generate();                                  // not active yet: hand the Pico W its DEVICE token first, then lock out unauthenticated traffic
+      let push = { delivered: false, acked: false, reason: 'device-token-unchanged' };   // v1.0.1: a Pico that already has a device token is not touched by an admin-key change
+      if (!auth.status().device_token) {
+        const tok = auth.generateDevice();
+        push = await picow.push('set', tok);                        // resolves { delivered, acked, reason }; never rejects on an offline device
+        if (push.acked) auth.setDeviceToken(tok);                   // commit only when the device confirmed it saved it
+      }
       auth.enableOrRotate(key);
-      return send(res, 200, { auth: auth.status(), key, note: 'shown once: copy it now', picow: Object.assign({}, push, { status: picow.view() }) }, { 'Set-Cookie': auth.cookieHeader(req, auth.makeSession()) });   // keep the caller signed in
+      auth.audit(b.action === 'enable' ? 'enable' : 'rotate', req, push.acked ? 'device-token-paired' : push.reason);
+      return send(res, 200, { auth: auth.status(), key, note: 'shown once: copy it now', picow: Object.assign({}, push, { status: picow.view() }) }, { 'Set-Cookie': auth.cookieHeader(req, auth.makeSession(true), false, auth.rememberMs) });   // keep the caller signed in
+    }
+    if (b.action === 'pair-device') {                               // admin-only: (re-)issue the Pico W device token (new Pico, lost pairing). Admin key is unchanged.
+      if (!auth.enabled()) throw fail(409, 'enable API auth first');
+      const tok = auth.generateDevice(), push = await picow.push('set', tok);
+      if (push.acked) auth.setDeviceToken(tok);
+      auth.audit('device-pair', req, push.acked ? 'acked' : push.reason);
+      return send(res, 200, { auth: auth.status(), picow: Object.assign({}, push, { status: picow.view() }) });
     }
     if (b.action === 'disable') {
       if (auth.envManaged()) throw fail(409, 'key is managed by the SKYDOCK_API_KEY environment variable');
-      const push = auth.enabled() ? await picow.push('clear') : { delivered: false, acked: false, reason: 'auth-off' };
-      auth.disable();
+      const push = auth.enabled() && !auth.status().device_token ? await picow.push('clear') : { delivered: false, acked: false, reason: auth.enabled() ? 'device-token-kept' : 'auth-off' };
+      auth.disable(); auth.audit('disable', req, push.reason);
       return send(res, 200, { auth: auth.status(), picow: Object.assign({}, push, { status: picow.view() }) }, { 'Set-Cookie': auth.cookieHeader(req, '', true) });
     }
-    throw fail(400, "action must be 'enable', 'rotate' or 'disable'");
+    throw fail(400, "action must be 'enable', 'rotate', 'pair-device' or 'disable'");
   }
   if (m === 'POST' && p === '/api/settings/frontend') {
     const b = await readBody(req); uiSettings.publicUrl = cleanUrl(b.public_url);
@@ -148,16 +161,21 @@ async function api(req, res, url) {
     if (!picow.ack(req, k)) { auth.noteFail(req); throw fail(409, 'no matching pending Pico W update'); }
     return send(res, 200, { ok: true });
   }
-  if (m === 'GET' && p === '/api/auth/status') return send(res, 200, { required: auth.enabled(), authenticated: !!auth.check(req) });
+  const hdrCred = !!(req.headers.authorization || req.headers['x-api-key']);
+  if (auth.enabled() && hdrCred && auth.limited(req)) throw fail(429, 'too many failed attempts; wait a minute');   // AGY F-2: throttle BEFORE evaluating any presented credential, on every route (a valid guess must not outrun the limiter)
+  if (m === 'GET' && p === '/api/auth/status') { const w = auth.check(req); if (auth.enabled() && !w && hdrCred) auth.noteFail(req); return send(res, 200, { required: auth.enabled(), authenticated: w === 'open' || w === 'key' || w === 'session' }); }
   if (m === 'POST' && p === '/api/auth/login') {
     if (!auth.enabled()) return send(res, 200, { ok: true, required: false });
     if (auth.limited(req)) throw fail(429, 'too many failed attempts; wait a minute');   // SecOps F-8: throttle before evaluating the candidate key
     const b = await readBody(req);
-    if (!auth.keyOk(b.key)) { auth.noteFail(req); throw fail(401, 'invalid API key'); }
-    return send(res, 200, { ok: true }, { 'Set-Cookie': auth.cookieHeader(req, auth.makeSession()) });
+    if (!auth.keyOk(b.key)) { auth.noteFail(req); auth.audit('sign-in-failed', req, 'invalid-key'); throw fail(401, 'invalid API key'); }
+    const rem = b.remember === true;                                // "Remember this browser": long sliding session; unchecked = short (12 h)
+    auth.audit('sign-in', req, rem ? 'remember' : 'short');
+    return send(res, 200, { ok: true, remember: rem }, { 'Set-Cookie': auth.cookieHeader(req, auth.makeSession(rem), false, rem ? auth.rememberMs : undefined) });
   }
-  if (m === 'POST' && p === '/api/auth/logout') return send(res, 200, { ok: true }, { 'Set-Cookie': auth.cookieHeader(req, '', true) });
+  if (m === 'POST' && p === '/api/auth/logout') { if (auth.enabled() && auth.check(req) === 'session') auth.audit('sign-out', req, null, 10000); return send(res, 200, { ok: true }, { 'Set-Cookie': auth.cookieHeader(req, '', true) }); }
   const how = auth.check(req);
+  if (how === 'session') { const rn = auth.renewal(req); if (rn) res.setHeader('Set-Cookie', rn); }   // sliding expiry: renewed on use (at most about hourly)
   if (req.headers['x-skydock-device']) { picow.touch(req, how); if (picow.advertise(req, how)) res.setHeader('X-SkyDock-Cmd', 'provision'); }
   if (m === 'POST' && p === '/api/picow/provision') {            // before the gate on purpose: picow.claim() enforces eligibility itself (valid key, unpaired, or BOOTSEL pairing mode)
     if (!sameOrigin(req)) throw fail(403, 'cross-origin request refused'); if (auth.enabled() && !how && auth.limited(req)) throw fail(429, 'too many failed attempts; wait a minute'); await readBody(req).catch(() => ({})); const cl = picow.claim(req, how); if (auth.enabled() && !how && !cl.pending) auth.noteFail(req); return send(res, 200, cl);   // SecOps F-5: unauthenticated claims that fail are throttled
@@ -165,10 +183,11 @@ async function api(req, res, url) {
   if (auth.enabled()) {
     if (!how) {                                        // a valid credential is never throttled; only failures count
       if (auth.limited(req)) throw fail(429, 'too many failed attempts; wait a minute');
-      if (req.headers.authorization || req.headers['x-api-key']) auth.noteFail(req);
+      if (req.headers.authorization || req.headers['x-api-key']) { auth.noteFail(req); if (req.headers['x-skydock-device']) auth.audit('device-token-rejected', req, 'bad-credential', 600000); }
       throw Object.assign(fail(401, req.headers.authorization || req.headers['x-api-key'] ? 'invalid API key' : 'API key required'), { headers: { 'WWW-Authenticate': 'Bearer realm="skydock"' } });
     }
   }
+  if (how === 'device' && !((m === 'GET' || m === 'HEAD') && !p.startsWith('/api/settings') && !p.startsWith('/api/picow/') || (m === 'POST' && p.startsWith('/api/portal/sync/')))) throw fail(403, 'device token is not permitted on this endpoint');   // v1.0.1: the Pico's credential reads state and syncs figures only
   if (m === 'GET' && (p === '/api/picow/status' || p === '/api/picow/files') && !sameOrigin(req)) throw fail(403, 'cross-origin request refused');
   if (m === 'GET' && p === '/api/picow/status') return send(res, 200, picow.view());
   if (m === 'GET' && p === '/api/picow/files') {                 // firmware downloads with live SHA-256 (computed from the files actually served)
@@ -382,7 +401,10 @@ server.on('upgrade', (req, socket) => {
   let upath; try { upath = new URL(req.url, 'http://x').pathname; } catch { return socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); }   // SecOps F-7: malformed request target must not crash the process
   if (upath !== '/ws') return socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
   if (auth.enabled()) {                               // ref: handshake needs the key header (CLI/Pico) or the session cookie (browser)
-    if (!auth.check(req)) { if (auth.limited(req)) return socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n'); if (req.headers.authorization || req.headers['x-api-key']) auth.noteFail(req); return socket.end('HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer realm="skydock"\r\nConnection: close\r\n\r\n'); }
+    if ((req.headers.authorization || req.headers['x-api-key']) && auth.limited(req)) return socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+    const w = auth.check(req);
+    if (w === 'device') return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');   // AGY F-1: the Pico device token has no WebSocket scope
+    if (!w) { if (auth.limited(req)) return socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n'); if (req.headers.authorization || req.headers['x-api-key']) auth.noteFail(req); return socket.end('HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer realm="skydock"\r\nConnection: close\r\n\r\n'); }
   }
   hub.upgrade(req, socket);
 });

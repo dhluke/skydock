@@ -6,16 +6,45 @@
 //   (browser UI; the raw key is never kept in browser storage). Keys are never accepted in URLs.
 // - Comparison: SHA-256 both sides, then crypto.timingSafeEqual on the equal-length digests.
 // - The raw key is never logged and never returned except once, in the response to enable/rotate.
+// - v1.0.1: (a) "Remember this browser" sessions (default 30 days, max 90, SLIDING: renewed on use); unchecked = 12 h.
+//   (b) a separate Pico W DEVICE TOKEN (data/device.json, hash only) so rotating/resetting the admin key never knocks the Pico offline.
+//       Pairings made before 1.0.1 hold the admin key; that still works until the first re-pair (see README, "Migrate the Pico W").
+//   (c) a secret-free audit log (data/auth-audit.log: timestamp, event, source address, reason; never a key, cookie or hash).
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
 const sha = s => crypto.createHash('sha256').update(String(s)).digest();
 const OFF = new Set(['0', 'false', 'off', 'no']), ON = new Set(['1', 'true', 'on', 'yes']);
-const MIN_KEY = 16, SESSION_MS = 12 * 3600 * 1000, COOKIE = 'skydock_session';
+const MIN_KEY = 16, SHORT_MS = 12 * 3600 * 1000, COOKIE = 'skydock_session', DAY = 86400000;
+const AUDIT_MAX = 1024 * 1024;
 
 module.exports = function init({ dataDir, env = process.env }) {
   const file = path.join(dataDir, 'auth.json');
   let store = {}; try { store = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch {}
+  if (store.hash && !/^[0-9a-f]{64}$/.test(store.hash)) throw new Error('auth.json holds a malformed key hash: restore it from a backup, or run tools/reset-auth.sh');   // AGY F-6: fail closed, never fall back to an open portal
   const persist = () => { const t = file + '.tmp'; fs.writeFileSync(t, JSON.stringify(store), { mode: 0o600 }); fs.renameSync(t, file); };
+
+  const devFile = path.join(dataDir, 'device.json');
+  let dev = {}; try { dev = JSON.parse(fs.readFileSync(devFile, 'utf8')) || {}; } catch {}
+  if (!/^[0-9a-f]{64}$/.test(dev.hash || '')) dev = {};
+  const persistDev = () => { const t = devFile + '.tmp'; fs.writeFileSync(t, JSON.stringify(dev), { mode: 0o600 }); fs.renameSync(t, devFile); };
+  const days = Number.parseInt(env.SKYDOCK_SESSION_DAYS, 10);
+  const REMEMBER_MS = (Number.isFinite(days) ? Math.min(90, Math.max(1, days)) : 30) * DAY;   // default 30, clamped to 1..90
+
+  // ---- audit log: JSON lines {t,event,src,reason}. Callers pass only fixed event names / reason codes; fields are sanitised, so a secret cannot slip in via a free-form string.
+  const auditFile = path.join(dataDir, 'auth-audit.log'), seen = new Map();
+  const tidy = (v, n) => String(v == null ? '' : v).replace(/[^A-Za-z0-9 _.:\-]/g, '').slice(0, n);
+  function audit(event, req, reason, throttleMs) {
+    const src = req && req.socket ? String(req.socket.remoteAddress || '').replace(/^::ffff:/, '') : (req || 'local');
+    if (throttleMs) { const k = event + '|' + src, n = Date.now(), t = seen.get(k); if (t && t > n) return; seen.set(k, n + throttleMs); if (seen.size > 200) for (const [a, b] of seen) if (b < n) seen.delete(a); }
+    const line = JSON.stringify({ t: new Date().toISOString(), event: tidy(event, 32), src: tidy(src, 45), reason: tidy(reason, 48) || undefined });
+    try {                                   // AGY F-3: never follow a symlink / write to a non-regular file
+      let st = null; try { st = fs.lstatSync(auditFile); } catch {}
+      if (st && (!st.isFile() || st.isSymbolicLink())) return;
+      if (st && st.size > AUDIT_MAX) { try { if (!fs.lstatSync(auditFile + '.1').isFile()) return; } catch {} fs.renameSync(auditFile, auditFile + '.1'); }
+      const fd = fs.openSync(auditFile, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
+      try { fs.writeSync(fd, line + '\n'); } finally { fs.closeSync(fd); }
+    } catch {}
+  }
 
   const flag = String(env.API_AUTH_ENABLED ?? '').trim().toLowerCase();
   if (flag && !OFF.has(flag) && !ON.has(flag)) throw new Error('API_AUTH_ENABLED must be 1/0 (true/false)');
@@ -33,23 +62,34 @@ module.exports = function init({ dataDir, env = process.env }) {
   const eq = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
   const keyOk = presented => { const k = keyHash(); return !!(k && typeof presented === 'string' && presented && eq(sha(presented), k)); };
 
-  const makeSession = () => { const exp = String(Date.now() + SESSION_MS), mac = crypto.createHmac('sha256', sessionKey()).update(exp).digest('hex'); return `${exp}.${mac}`; };
-  const sessionOk = tok => {
-    const sk = sessionKey(); if (!sk || typeof tok !== 'string') return false;
-    const [exp, mac] = tok.split('.'); if (!/^\d{10,15}$/.test(exp || '') || !/^[0-9a-f]{64}$/.test(mac || '') || +exp < Date.now()) return false;
-    return eq(Buffer.from(mac, 'hex'), crypto.createHmac('sha256', sk).update(exp).digest());
+  // token = exp.ttl.mac ; mac = HMAC(sessionKey, "exp.ttl"). ttl is signed so the sliding renewal keeps the browser's chosen lifetime.
+  const makeSession = remember => { const ttl = remember ? REMEMBER_MS : SHORT_MS, p = `${Date.now() + ttl}.${ttl}`; return `${p}.${crypto.createHmac('sha256', sessionKey()).update(p).digest('hex')}`; };
+  // -> { ok, expired, ttl, renew } ; renew = more than 1/24 of the lifetime has passed since the last renewal (at most ~hourly Set-Cookie)
+  const parseSession = tok => {
+    const sk = sessionKey(); if (!sk || typeof tok !== 'string') return { ok: false };
+    const parts = tok.split('.'); if (parts.length !== 3) return { ok: false }; const [exp, ttl, mac] = parts; if (!/^\d{10,15}$/.test(exp || '') || !/^\d{6,12}$/.test(ttl || '') || !/^[0-9a-f]{64}$/.test(mac || '')) return { ok: false };
+    if (!eq(Buffer.from(mac, 'hex'), crypto.createHmac('sha256', sk).update(`${exp}.${ttl}`).digest())) return { ok: false };
+    const left = +exp - Date.now(); if (left <= 0) return { ok: false, expired: true };
+    return { ok: true, ttl: +ttl, renew: +ttl - left > Math.min(3600000, +ttl / 24) };
   };
+  const sessionOk = tok => parseSession(tok).ok;
+  // renewal cookie value for a request that authenticated by session, or null (sliding expiry)
+  const renewal = req => { const s = parseSession(cookies(req)[COOKIE]); return s.ok && s.renew ? cookieHeader(req, makeSession(s.ttl > SHORT_MS), false, s.ttl > SHORT_MS ? REMEMBER_MS : SHORT_MS) : null; };
   const cookies = req => { const o = {}; for (const p of String(req.headers.cookie || '').split(';')) { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = p.slice(i + 1).trim(); } return o; };
   const bearer = req => { const m = String(req.headers.authorization || '').match(/^Bearer\s+(\S+)$/i); return m ? m[1] : ''; };
   // credential check: 'key' (header credential), 'session' (cookie) or null
+  const deviceOk = presented => !!(dev.hash && typeof presented === 'string' && presented && eq(sha(presented), Buffer.from(dev.hash, 'hex')));
   const check = req => {
     if (!enabled()) return 'open';
-    if (keyOk(bearer(req)) || keyOk(String(req.headers['x-api-key'] || ''))) return 'key';
-    if (sessionOk(cookies(req)[COOKIE])) return 'session';
+    const a = bearer(req), b = String(req.headers['x-api-key'] || '');
+    if (keyOk(a) || keyOk(b)) return 'key';
+    if (deviceOk(a) || deviceOk(b)) { audit('device-token-used', req, null, 3600000); return 'device'; }
+    const c = cookies(req)[COOKIE];
+    if (c) { const s = parseSession(c); if (s.ok) return 'session'; if (s.expired) audit('session-expired', req, 'cookie-expired', 600000); }
     return null;
   };
-  const isHttps = req => !!req.socket.encrypted || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
-  const cookieHeader = (req, tok, clear) => `${COOKIE}=${clear ? '' : tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${clear ? 0 : SESSION_MS / 1000}${isHttps(req) ? '; Secure' : ''}`;
+  const isHttps = req => !!req.socket.encrypted || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
+  const cookieHeader = (req, tok, clear, ttl) => `${COOKIE}=${clear ? '' : tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${clear ? 0 : Math.round((ttl || SHORT_MS) / 1000)}${isHttps(req) ? '; Secure' : ''}`;
 
   // failed-attempt limiter (per remote address): 10 failures / minute -> 429
   const fails = new Map();
@@ -59,13 +99,20 @@ module.exports = function init({ dataDir, env = process.env }) {
   const generate = () => crypto.randomBytes(32).toString('base64url');
   const status = () => ({
     enabled: enabled(), configured: !!keyHash(), source: envHash ? 'env' : store.hash ? 'settings' : 'none', opted_out: optOut,
-    managed_by_env: !!envHash, fingerprint: keyHash() ? keyHash().toString('hex').slice(0, 8) : null, rotated_at: envHash ? null : store.at || null,
+    managed_by_env: !!envHash, device_token: !!dev.hash, device_fingerprint: dev.hash ? dev.hash.slice(0, 8) : null, device_at: dev.at || null, remember_days: Math.round(REMEMBER_MS / DAY), fingerprint: keyHash() ? keyHash().toString('hex').slice(0, 8) : null, rotated_at: envHash ? null : store.at || null,
   });
   function enableOrRotate(presetKey) {              // returns the raw key ONCE; presetKey = a key from generate() already pushed to the Pico W (picow-dynamic)
     if (envHash) { const e = new Error('key is managed by the SKYDOCK_API_KEY environment variable'); e.code = 409; throw e; }
     if (presetKey !== undefined && (typeof presetKey !== 'string' || presetKey.length < MIN_KEY)) throw new Error('invalid preset key');
     const k = presetKey || generate(); store = { hash: sha(k).toString('hex'), at: new Date().toISOString() }; persist(); return k;
   }
+  // Pico W device token: independent of the admin key. Returned ONCE; only the hash is stored. Commit it only after the device acked it.
+  const generateDevice = () => generate();
+  function setDeviceToken(tok) {
+    if (typeof tok !== 'string' || tok.length < MIN_KEY) throw new Error('invalid device token');
+    dev = { hash: sha(tok).toString('hex'), at: new Date().toISOString() }; persistDev();
+  }
+  const deviceHashHex = () => dev.hash || null;
   function disable() {
     if (envHash) { const e = new Error('key is managed by the SKYDOCK_API_KEY environment variable'); e.code = 409; throw e; }
     store = {}; persist();
@@ -89,5 +136,5 @@ module.exports = function init({ dataDir, env = process.env }) {
     return o && originTrusted(req) ? Object.assign(base, { 'Access-Control-Allow-Origin': o, 'Vary': 'Origin' }) : { Vary: 'Origin' };
   };
 
-  return { enabled, check, limited, noteFail, keyOk, makeSession, cookieHeader, status, enableOrRotate, disable, generate, envManaged: () => !!envHash, originTrusted, corsHeaders, sameHost, COOKIE };
+  return { rememberMs: REMEMBER_MS, audit, renewal, deviceOk, generateDevice, setDeviceToken, deviceHashHex, enabled, check, limited, noteFail, keyOk, makeSession, cookieHeader, sessionOk, status, enableOrRotate, disable, generate, envManaged: () => !!envHash, originTrusted, corsHeaders, sameHost, COOKIE };
 };
