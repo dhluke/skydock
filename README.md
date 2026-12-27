@@ -11,7 +11,7 @@ A touch-friendly web UI and small Node.js server for a Skylanders-style "Portal 
 <p align="center">
   <a href="#2-minute-setup"><b>🚀 2-minute setup</b></a> ·
   <a href="#showcase"><b>🖼 Showcase</b></a> ·
-  <a href="#option-3-pico-w-firmware"><b>🔌 Pico W firmware</b></a> ·
+  <a href="#step-2-flash-the-pico-w-required-for-hardware"><b>🔌 Pico W firmware</b></a> ·
   <a href="CONFIGURATION_AND_RUN.md"><b>⚙ Configuration</b></a> ·
   <a href="API.md"><b>📡 API</b></a>
 </p>
@@ -22,11 +22,11 @@ A touch-friendly web UI and small Node.js server for a Skylanders-style "Portal 
 
 ## 2-minute setup
 
-| Pick your path | Best for | Jump to |
+| Step | What it does | Jump to |
 |---|---|---|
-| 🐳 **Docker / Compose** (recommended) | Zero build, multi-arch (`amd64` + `arm64`) | [Option 1](#option-1-docker--compose) |
-| 🟢 **Standalone Node.js** | macOS, Linux, Windows (no `.exe` or compiled binaries) | [Option 2](#option-2-standalone-node) |
-| 🔌 **Pico W firmware** | One-time flash + UI pairing | [Option 3](#option-3-pico-w-firmware) |
+| 🐳 **Step 1A — Docker / Compose** (recommended) | Run the server (zero build, multi-arch `amd64` + `arm64`) | [Option A](#option-a-docker--compose) |
+| 🟢 **Step 1B — Standalone Node.js** | Run the server (macOS, Linux, Windows; no `.exe` or compiled binaries) | [Option B](#option-b-standalone-node) |
+| 🔌 **Step 2 — Pico W Firmware** (required for hardware) | One-time flash + UI pairing (skip only if using Mock portal mode) | [Step 2](#step-2-flash-the-pico-w-required-for-hardware) |
 
 ```text
   docker compose up -d      →   open http://<host>:8787   →   flash the Pico W once   →   pair in Settings
@@ -41,7 +41,9 @@ Then open **http://\<host\>:8787** (change the port with `PORT`, see [`CONFIGURA
 > [!IMPORTANT]
 > The container package must exist before `docker pull` works. If the GHCR package is private, set it to **Public** once after the first publish: GitHub Packages → *skydock* → Package settings.
 
-### Option 1: Docker / Compose
+### Step 1: Start the SkyDock Server (pick one)
+
+#### Option A: Docker / Compose
 Zero build, multi-arch (`amd64` + `arm64`).
 
 ```bash
@@ -59,7 +61,7 @@ docker pull ghcr.io/dhluke/skydock:latest
 
 Swarm: [`swarm/docker-stack.yml`](swarm/docker-stack.yml) (one replica, file-based state, shared storage or a node pin).
 
-### Option 2: Standalone Node
+#### Option B: Standalone Node
 Node 18+. macOS, Linux and Windows. No `.exe` or compiled binaries.
 
 ```bash
@@ -70,8 +72,8 @@ node server.js
 
 It listens on `127.0.0.1:8787` by default. Set `HOST=0.0.0.0` for tablets and the Pico W. The command is the same in Windows PowerShell.
 
-### Option 3: Pico W Firmware
-Flash once, then pair from the UI.
+### Step 2: Flash the Pico W (required for hardware)
+Already picked Option A or B above? Flash the Pico W once so your console sees the portal (skip this if you're just trying the Mock portal in your browser).
 
 1. Download the firmware and checksums:
    * Firmware: [`skydock-picow.uf2`](https://github.com/dhluke/skydock/releases/latest/download/skydock-picow.uf2)
