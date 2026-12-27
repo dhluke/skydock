@@ -25,6 +25,19 @@ SkyDock is a touch-friendly web app for a Skylanders-style "Portal of Power" bui
 
 > **Bring your own assets (BYO).** SkyDock ships **no** Skylanders artwork, dumps, game data or firmware blobs from any game publisher. You supply your own character art and your own NFC dumps, made from figures you own. See [Responsible use](#responsible-use). "Skylanders", "Portal of Power" and related names are trademarks of their respective owners; SkyDock is an independent hobby project, not affiliated with or endorsed by them.
 
+## Requirements
+
+| Category | What you need |
+|---|---|
+| 🔌 **Hardware** (Live mode only; not needed for the Mock portal demo) | **Raspberry Pi Pico W** (RP2040 with CYW43 wireless). The **non-W Pico will NOT work**. Header pins are optional; no soldering required.<br>**Micro-USB data cable** (power + data, **not** charge-only) to flash `skydock-picow.uf2` and connect the Pico W to your console's USB port.<br>*Optional:* check that your console's USB-A port supplies power to the Pico W. |
+| 🐳 **Server, Option A** (Docker) | Docker Engine or Docker Desktop with Compose v2 (`linux/amd64` or `linux/arm64`). About 256 MB free RAM and 100–200 MB disk, plus space for your own dumps and uploaded art. |
+| 🟢 **Server, Option B** (Standalone) | Node.js **18+** on macOS, Linux or Windows. No required dependencies; optional `sharp` (`npm install --omit=dev`) enables art upload and normalization. |
+| 📶 **Network** | **2.4 GHz Wi-Fi** (802.11b/g/n); the Pico W does **not** support 5 GHz. The Pico W and the SkyDock Server must reach each other on your local network on `PORT` (default `8787`, plain HTTP). |
+| 🖥️ **Browser** | Any modern desktop, tablet or mobile browser. |
+| 🎨 **Your own assets (BYO)** | NFC dumps from figures you own and artwork you are licensed to use. None are bundled in this repo. |
+
+Pick **one** server option (Docker or Standalone). Hardware is only needed for Live mode.
+
 ## 2-minute setup
 
 | Step | What it does | Jump to |

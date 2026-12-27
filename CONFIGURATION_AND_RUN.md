@@ -1,5 +1,18 @@
 # SkyDock: configuration and run guide
 
+## Requirements (summary)
+
+| Category | What you need |
+|---|---|
+| 🔌 **Hardware** (Live mode only; not needed for the Mock portal demo) | **Raspberry Pi Pico W** (RP2040 with CYW43 wireless). The **non-W Pico will NOT work**. Header pins are optional; no soldering required.<br>**Micro-USB data cable** (power + data, **not** charge-only) to flash `skydock-picow.uf2` and connect the Pico W to your console's USB port.<br>*Optional:* check that your console's USB-A port supplies power to the Pico W. |
+| 🐳 **Server, Option A** (Docker) | Docker Engine or Docker Desktop with Compose v2 (`linux/amd64` or `linux/arm64`). About 256 MB free RAM and 100–200 MB disk, plus space for your own dumps and uploaded art. |
+| 🟢 **Server, Option B** (Standalone) | Node.js **18+** on macOS, Linux or Windows. No required dependencies; optional `sharp` (`npm install --omit=dev`) enables art upload and normalization. |
+| 📶 **Network** | **2.4 GHz Wi-Fi** (802.11b/g/n); the Pico W does **not** support 5 GHz. The Pico W and the SkyDock Server must reach each other on your local network on `PORT` (default `8787`, plain HTTP). |
+| 🖥️ **Browser** | Any modern desktop, tablet or mobile browser. |
+| 🎨 **Your own assets (BYO)** | NFC dumps from figures you own and artwork you are licensed to use. None are bundled in this repo. |
+
+Pick **one** server option (Docker or Standalone). Hardware is only needed for Live mode.
+
 ## Prerequisites
 * Node.js 18+ (no required npm dependencies; optional `sharp` enables Settings → Upload Character Art: `npm install --omit=dev` in the app folder. For the Alpine container also add the musl binaries: `npm install --no-save --force @img/sharp-linuxmusl-x64@0.35.6 @img/sharp-libvips-linuxmusl-x64`, run once on the host that holds the files). Optional: Docker (Swarm for multi-node), Python 3.8+ (`scripts/configure-picow.py`, tests), a Raspberry Pi Pico W and a PC with USB.
 * Your own art + manifest: see `ART_ASSETS.md`. Your own NFC dumps (imported in the UI).
