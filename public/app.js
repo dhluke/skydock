@@ -11,15 +11,18 @@ const LS = { get:(k,d)=>{ try { return JSON.parse(localStorage.getItem(k)) ?? d;
 let cfg = Object.assign({ mode:'live' }, LS.get('portal.cfg2', {}), { baseUrl:'' });   // ref: default Live, always relative /api, no token (new key drops stale mock/IP/token cfg)
 try { localStorage.removeItem('portal.cfg'); } catch {}
 let favs = new Set(LS.get('portal.favs', []));
-const f = { q:'', el:null, cat:null, fav:false, ph:LS.get('portal.showPh', false) === true, game:+LS.get('portal.game', 0) || 0, zone:null, tm:false };
+const f = { q:'', el:null, cat:null, fav:false, ph:LS.get('portal.showPh', false) === true, game:+LS.get('portal.game', 0) || 0, zone:null, tm:false, bc:'' };
 // ref: generation filter. Labels are display-only and kept apart from the numeric data (figure-meta.json) so an export can swap them.
 const GAMES = { 1:"Spyro's Adventure", 2:'Giants', 3:'Swap Force', 4:'Trap Team', 5:'SuperChargers', 6:'Imaginators' };
 const ZONES = { climb:'Climb', speed:'Speed', dig:'Dig', bounce:'Bounce', spin:'Spin', rocket:'Rocket', teleport:'Teleport', stealth:'Stealth' };
+// Imaginators Battle Class: key stored as figure-meta 'bc'; figures without one only show under All Classes.
+const BCLASSES = { bazooker:'Bazooker', bowslinger:'Bowslinger', brawler:'Brawler', knight:'Knight', ninja:'Ninja', quickshot:'Quickshot', sentinel:'Sentinel', smasher:'Smasher', sorcerer:'Sorcerer', swashbuckler:'Swashbuckler' };
 let META = {};
 async function loadMeta(){ try { const r = await fetch('figure-meta.json'); if (r.ok) META = await r.json(); } catch {} }
 const metaOf = x => META[x.sourceId || x.id] || META[x.id] || {};
 // gen 0 = every game; unknown gen = never hidden. Later-game traps/items are kept but flagged (limited use).
 const gameFits = (x, g) => { const m = metaOf(x); return !g || m.gen == null || m.gen === 0 || m.gen <= g; };
+const bcOf = x => { const k = metaOf(x).bc; return BCLASSES[k] ? k : ''; };
 const gameNote = (x, g) => { const m = metaOf(x); return g && m.gen > 0 && m.gen < g && (x.category === 'trap' || x.category === 'item') ? `Limited use in ${GAMES[g]}` : ''; };
 let figures = [], slots = {};
 
@@ -151,10 +154,12 @@ function renderChips(){
   $('chipsZone').prepend(h('button', { class:'chip', 'aria-pressed':String(f.tm), title:'Trap Masters: unlock elemental gates', on:{ click:() => { f.tm = !f.tm; renderChips(); renderGrid(); } } }, '🪤 Trap Masters'));
   const gs = $('gameSel'); if (!gs.options.length) { gs.append(h('option', { value:'0' }, 'All games')); for (const g in GAMES) gs.append(h('option', { value:g }, `Gen ${g}: ${GAMES[g]}`)); gs.addEventListener('change', () => { f.game = +gs.value; LS.set('portal.game', f.game); renderGrid(); }); }
   gs.value = String(f.game);
+  const bs = $('bcSel'); if (!bs.options.length) { bs.append(h('option', { value:'' }, 'All Classes')); for (const k in BCLASSES) bs.append(h('option', { value:k }, BCLASSES[k])); bs.addEventListener('change', () => { f.bc = bs.value; renderGrid(); }); }
+  bs.value = f.bc;
   $('chipsCat').prepend(h('button', { class:'chip', 'aria-pressed':String(f.fav), on:{ click:() => { f.fav = !f.fav; renderChips(); renderGrid(); } } }, '★ Favorites'));
 }
 function visible(){ const q = f.q.trim().toLowerCase();
-  return figures.filter(x => (f.ph || !x.placeholder) && (!q || x.name.toLowerCase().includes(q)) && (!f.el || x.element === f.el) && (!f.cat || x.category === f.cat) && (!f.fav || favs.has(x.id)) && gameFits(x, f.game) && (!f.zone || metaOf(x).zone === f.zone) && (!f.tm || metaOf(x).tm === 1)); }
+  return figures.filter(x => (f.ph || !x.placeholder) && (!q || x.name.toLowerCase().includes(q) || (bcOf(x) && BCLASSES[bcOf(x)].toLowerCase().includes(q))) && (!f.bc || bcOf(x) === f.bc) && (!f.el || x.element === f.el) && (!f.cat || x.category === f.cat) && (!f.fav || favs.has(x.id)) && gameFits(x, f.game) && (!f.zone || metaOf(x).zone === f.zone) && (!f.tm || metaOf(x).tm === 1)); }
 function label(x){ return x.half ? `${x.name} (${x.half === 'top' ? 'Top' : 'Bottom'})` : x.name; }
 function renderGrid(){ const g = $('grid'); g.replaceChildren(); const list = visible();
   if (!list.length) g.append(h('div', { class:'empty-msg' }, 'No figures match.'));
@@ -162,7 +167,7 @@ function renderGrid(){ const g = $('grid'); g.replaceChildren(); const list = vi
     h('div', { class:'art', 'aria-hidden':'true' }, portrait(x.sourceId || x.id, x.element)),
     x.placeholder ? h('div', { class:'phtag' }, x.placeholder_type === 'missing_official' ? 'Missing' : 'No Dump') : null,
     h('button', { class:'fav' + (favs.has(x.id) ? ' on' : ''), 'aria-label':'Favorite', on:{ click:e => { e.stopPropagation(); favs.has(x.id) ? favs.delete(x.id) : favs.add(x.id); LS.set('portal.favs', [...favs]); renderGrid(); } } }, favs.has(x.id) ? '★' : '☆'),
-    h('div', { class:'info' }, h('div', { class:'nm' }, label(x)), elBadge(x.element), gameNote(x, f.game) ? h('div', { class:'gnote', title:'Works, but only for bonus / gold / racing-boost style use in this game' }, gameNote(x, f.game)) : null, metaOf(x).zone ? h('div', { class:'gnote zone' }, ZONES[metaOf(x).zone] + ' zone') : null, h('div', { class:'meta' }, `${CATS[x.category]} · `, h('span', { class:'lvg' }, `Lv ${x.level} · ${x.gold} gold`), x.copy ? ' · copy' : ''))));
+    h('div', { class:'info' }, h('div', { class:'nm' }, label(x)), elBadge(x.element), bcOf(x) ? h('div', { class:'gnote bcls', title:'Imaginators Battle Class' }, BCLASSES[bcOf(x)]) : null, gameNote(x, f.game) ? h('div', { class:'gnote', title:'Works, but only for bonus / gold / racing-boost style use in this game' }, gameNote(x, f.game)) : null, metaOf(x).zone ? h('div', { class:'gnote zone' }, ZONES[metaOf(x).zone] + ' zone') : null, h('div', { class:'meta' }, `${CATS[x.category]} · `, h('span', { class:'lvg' }, `Lv ${x.level} · ${x.gold} gold`), x.copy ? ' · copy' : ''))));
 }
 async function loadLibrary(){ try { figures = ((await api().library()).figures || []).map(x => window.profOverlay ? profOverlay(x) : x); } catch (e) { figures = []; toast(e.message, true); } renderChips(); renderGrid(); }
 
@@ -185,7 +190,7 @@ function pick(x){
   const targets = Object.keys(SLOTS).filter(k => accepts(k, x));
   const a = autoSlot(x);
   const ph = !!x.placeholder;
-  openSheet(x.name, elBadge(x.element), h('p', { class:'hint' }, `${CATS[x.category]} · Lv ${x.level} · ${x.gold} gold`),
+  openSheet(x.name, elBadge(x.element), h('p', { class:'hint' }, `${CATS[x.category]}${bcOf(x) ? ' · ' + BCLASSES[bcOf(x)] : ''} · Lv ${x.level} · ${x.gold} gold`),
     ph ? h('p', { class:'warn' }, 'Placeholder / No Dump: no verified dump exists for this figure yet, so it cannot be loaded onto the portal. Import a verified 1,024-byte dump to enable it.') : null,
     h('div', { class:'row' }, h('button', { class:'btn primary', disabled:ph, on:{ click:() => load(a, x) } }, `Auto-assign → ${SLOTS[a][0]}`)),
     !ph && (targets.length > 1 || slots[a]) ? h('div', { class:'row' }, targets.map(k => h('button', { class:'btn', on:{ click:() => load(k, x) } }, (slots[k] ? 'Replace ' : 'Load ') + SLOTS[k][0]))) : null);
@@ -368,7 +373,7 @@ function artUpload(artInfo, onDone){
   drawList();
   return [h('h2', null, 'Upload Character Art'), q, list, sel, zone, pick, prev, h('div', { class:'row' }, btn), out, batch.box,
     artInfo.upload ? null : h('p', { class:'warn' }, 'Image engine not installed on this server: uploads are disabled.'),
-    h('p', { class:'hint' }, `Saved as a ${lim.out_px || 300} × ${lim.out_px || 300} px transparent PNG (fitted, not cropped; EXIF removed). Source: PNG, JPG or WebP, ≤ ${(lim.max_bytes || ART_MAX) / 1048576} MB, ≤ ${lim.max_input_mp || 24} megapixels. Square images with the subject centred work best (see ART_ASSETS.md). Replaces any earlier UI upload for that figure. Batch: pick several images or one ZIP (≤ ${(lim.batch_zip_bytes || 33554432) / 1048576} MB, ≤ ${lim.batch_entries || 150} files). Files are matched to figures by name (the figure id or its name, e.g. fire-warrior.png or Water Guardian.jpg); anything unclear waits for your choice.`)];
+    h('p', { class:'hint' }, `Saved as a ${lim.out_px || 300} × ${lim.out_px || 300} px transparent PNG (fitted, not cropped; EXIF removed). Source: PNG, JPG or WebP, ≤ ${(lim.max_bytes || ART_MAX) / 1048576} MB, ≤ ${lim.max_input_mp || 24} megapixels. Square images with the subject centred work best (see ART_ASSETS.md). Replaces any earlier UI upload for that figure. Batch: pick several images or one ZIP (≤ ${(lim.batch_zip_bytes || 33554432) / 1048576} MB, ≤ ${lim.batch_entries || 150} files). Files are matched to figures by name (the figure id or its name, e.g. spyro.png or Pop Fizz.jpg); anything unclear waits for your choice.`)];
 }
 
 // ---------- ref API auth: login, settings, front-end URL, art/dump status

@@ -176,3 +176,4 @@ main{padding:.8rem 1rem 3rem}
 .pwpill.err{background:#3d1717;color:#ff9b9b;border-color:#8f2a2a}
 
 .artprev{display:flex;gap:1rem;margin:.6rem 0}.artprev .artcur{width:96px;height:96px;object-fit:contain;background:#0f1424;border-radius:8px}.dumpbox select[size]{width:100%;margin:.4rem 0}
+.gnote.bcls{color:#9fe3b0}.gamesel select{min-height:2.4rem}

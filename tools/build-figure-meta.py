@@ -21,6 +21,7 @@ def zone(i):
     b = re.sub(r'-(top|bottom)$', '', i).replace('-sf', '')
     for k in sorted(Z, key=len, reverse=True):
         if b == k or b.endswith('-' + k): return Z[k]
+BC = {re.sub(r'[^a-z0-9]', '', nm.lower()): k for k, names in json.load(open('tools/battle-classes.json')).items() for nm in names}
 meta = {}
 for f in L:
     i, c = f['id'], f['category']; ref = E.get(i, {}).get('ref')
@@ -37,6 +38,9 @@ for f in L:
     if c == 'swapforce': m['zone'] = zone(i)
     if c == 'trapmaster': m['tm'] = 1
     if c == 'item' and i.endswith('creation-crystal'): m['gen'] = 6
+    if c == 'sensei':   # Imaginators Battle Class (bc); variants inherit from the base Sensei named inside theirs
+        n = re.sub(r'[^a-z0-9]', '', f['name'].lower()); hit = [(len(b), k) for b, k in BC.items() if b in n]
+        if hit: m['bc'] = max(hit)[1]
     meta[i] = m
 json.dump(meta, open('public/figure-meta.json', 'w'), separators=(',', ':'), sort_keys=True)
 print(len(meta), collections.Counter(m.get('gen') for m in meta.values()), collections.Counter(m.get('zone') for m in meta.values() if 'zone' in m))
