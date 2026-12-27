@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a1330">
 <title>SkyDock</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=340">
 </head><body>
 <header class="top">
   <h1 class="logo"><svg class="crystal" viewBox="0 0 40 48" aria-hidden="true"><defs><linearGradient id="cg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2c8ff"/><stop offset=".5" stop-color="#9a58ff"/><stop offset="1" stop-color="#3a1478"/></linearGradient></defs><path d="M20 2l14 14-14 30L6 16z" fill="url(#cg)" stroke="#e0b44c" stroke-width="1.5"/><path d="M6 16h28M20 2l-5 14 5 30 5-30z" fill="none" stroke="#fff8" stroke-width=".8"/></svg><span>SkyDock</span></h1>
@@ -26,12 +26,19 @@
   <div class="tabs" role="tablist" aria-label="Portal views"><button id="tabFig" class="tab" role="tab" aria-selected="true" type="button">Figures</button><button id="tabCry" class="tab" role="tab" aria-selected="false" type="button">💎 Creation Crystals</button></div>
   <div id="figView">
   <div class="tools">
-    <input id="q" type="search" placeholder="Search figures…" autocomplete="off" aria-label="Search">
+    <div class="frow">
+      <input id="q" type="search" placeholder="Search figures…" autocomplete="off" aria-label="Search">
+      <label class="gamesel">Game <select id="gameSel" aria-label="Active game"></select></label>
+      <label class="gamesel">Class <select id="bcSel" aria-label="Battle Class"></select></label>
+      <button id="favBtn" class="chip fbtn" type="button" aria-pressed="false">★ Favorites</button>
+      <button id="moreBtn" class="chip fbtn" type="button" aria-expanded="false" aria-controls="moreBox">More Filters <span id="moreCnt" class="cnt" hidden></span></button>
+      <button id="resetBtn" class="chip fbtn reset" type="button" hidden>✕ Reset</button>
+    </div>
     <div id="chipsEl" class="chips" aria-label="Element"></div>
-    <label class="gamesel">Game <select id="gameSel" aria-label="Active game"></select></label>
-    <label class="gamesel">Class <select id="bcSel" aria-label="Battle Class"></select></label>
-    <div id="chipsCat" class="chips" aria-label="Category"></div>
-    <div id="chipsZone" class="chips" aria-label="Swap Force zone and Trap Masters"></div>
+    <div id="moreBox" class="more" hidden>
+      <div id="chipsCat" class="chips wrap" aria-label="Type"></div>
+      <div id="chipsZone" class="chips wrap" aria-label="Swap Force zone ability"></div>
+    </div>
   </div>
   <div id="grid" class="grid"></div>
   </div>
@@ -39,7 +46,7 @@
 </main>
 <div id="toast" role="status"></div>
 <div id="sheetBg" hidden><div id="sheet" role="dialog" aria-modal="true"><button id="sheetX" class="btn x" aria-label="Close">✕</button><div id="sheetBody"></div></div></div>
-<script src="app.js?v=339"></script>
+<script src="app.js?v=340"></script>
 <script src="profiles.js?v=2"></script>
 <script src="crystals.js?v=2"></script>
 <script src="presets.js?v=qol"></script>

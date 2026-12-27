@@ -11,7 +11,8 @@ const LS = { get:(k,d)=>{ try { return JSON.parse(localStorage.getItem(k)) ?? d;
 let cfg = Object.assign({ mode:'live' }, LS.get('portal.cfg2', {}), { baseUrl:'' });   // ref: default Live, always relative /api, no token (new key drops stale mock/IP/token cfg)
 try { localStorage.removeItem('portal.cfg'); } catch {}
 let favs = new Set(LS.get('portal.favs', []));
-const f = { q:'', el:null, cat:null, fav:false, ph:LS.get('portal.showPh', false) === true, game:+LS.get('portal.game', 0) || 0, zone:null, tm:false, bc:'' };
+const f = { q:'', el:null, cat:null, fav:false, ph:LS.get('portal.showPh', false) === true, game:+LS.get('portal.game', 0) || 0, zone:null, bc:'' };
+let moreOpen = false;
 // ref: generation filter. Labels are display-only and kept apart from the numeric data (figure-meta.json) so an export can swap them.
 const GAMES = { 1:"Spyro's Adventure", 2:'Giants', 3:'Swap Force', 4:'Trap Team', 5:'SuperChargers', 6:'Imaginators' };
 const ZONES = { climb:'Climb', speed:'Speed', dig:'Dig', bounce:'Bounce', spin:'Spin', rocket:'Rocket', teleport:'Teleport', stealth:'Stealth' };
@@ -143,25 +144,34 @@ async function refreshPicowBadge(){ if (cfg.mode !== 'live' || badgePaused) retu
 setInterval(refreshPicowBadge, 5000);
 
 // ---------- library
-function chips(box, items, key){ box.replaceChildren(); const mk = (label, val) => h('button', { class:'chip' + (key === 'el' ? ' el-' + val : ''), 'aria-pressed': String(f[key] === val), on:{ click:() => { f[key] = f[key] === val ? null : val; renderChips(); renderGrid(); } } }, label);
+function chips(box, items, key){ box.replaceChildren(); const mk = (label, val) => { const sp = key === 'el' ? label.indexOf(' ') : -1, name = sp > 0 ? label.slice(sp + 1) : label;
+    return h('button', { class:'chip' + (key === 'el' ? ' el-' + val : ''), title:name, 'aria-label':name, 'aria-pressed': String(f[key] === val), on:{ click:() => { f[key] = f[key] === val ? null : val; renderChips(); renderGrid(); } } },
+      sp > 0 ? [h('span', { class:'ci', 'aria-hidden':'true' }, label.slice(0, sp)), h('span', { class:'cl' }, ' ' + name)] : label); };
   for (const [v, l] of items) box.append(mk(l, v)); }
+// filters living inside the More Filters drawer (Type, Zone ability, placeholders); the badge counts these only
+const moreCount = () => (f.cat ? 1 : 0) + (f.zone ? 1 : 0) + (f.ph ? 1 : 0);
+const anyFilter = () => !!(f.q.trim() || f.el || f.cat || f.fav || f.zone || f.bc || f.game || f.ph);
+function syncBar(){ const n = moreCount(), c = $('moreCnt'); c.hidden = !n; c.textContent = n;
+  const mb = $('moreBtn'); mb.setAttribute('aria-expanded', String(moreOpen)); mb.classList.toggle('active', n > 0); mb.title = n ? n + ' active filter' + (n > 1 ? 's' : '') + ' in this drawer' : 'More filters';
+  $('moreBox').hidden = !moreOpen; $('favBtn').setAttribute('aria-pressed', String(f.fav)); $('resetBtn').hidden = !anyFilter(); }
 function renderChips(){
   chips($('chipsEl'), Object.keys(EL).map(e => [e, EL[e][0] + ' ' + e[0].toUpperCase() + e.slice(1)]), 'el');
   chips($('chipsCat'), Object.entries(CATS), 'cat');
   const nph = figures.filter(x => x.placeholder).length;
   $('chipsCat').append(h('button', { class:'chip', id:'phToggle', title:'Placeholders have no verified dump and cannot be loaded', 'aria-pressed':String(f.ph), on:{ click:() => { f.ph = !f.ph; LS.set('portal.showPh', f.ph); renderChips(); renderGrid(); } } }, (f.ph ? 'Hide' : 'Show') + ' placeholders' + (nph ? ` (${nph})` : '')));
   chips($('chipsZone'), Object.entries(ZONES), 'zone');
-  $('chipsZone').prepend(h('button', { class:'chip', 'aria-pressed':String(f.tm), title:'Trap Masters: unlock elemental gates', on:{ click:() => { f.tm = !f.tm; renderChips(); renderGrid(); } } }, '🪤 Trap Masters'));
   const gs = $('gameSel'); if (!gs.options.length) { gs.append(h('option', { value:'0' }, 'All games')); for (const g in GAMES) gs.append(h('option', { value:g }, `Gen ${g}: ${GAMES[g]}`)); gs.addEventListener('change', () => { f.game = +gs.value; LS.set('portal.game', f.game); renderGrid(); }); }
   gs.value = String(f.game);
   const bs = $('bcSel'); if (!bs.options.length) { bs.append(h('option', { value:'' }, 'All Classes')); for (const k in BCLASSES) bs.append(h('option', { value:k }, BCLASSES[k])); bs.addEventListener('change', () => { f.bc = bs.value; renderGrid(); }); }
-  bs.value = f.bc;
-  $('chipsCat').prepend(h('button', { class:'chip', 'aria-pressed':String(f.fav), on:{ click:() => { f.fav = !f.fav; renderChips(); renderGrid(); } } }, '★ Favorites'));
+  bs.value = f.bc; $('q').value = f.q; syncBar();
 }
+$('favBtn').addEventListener('click', () => { f.fav = !f.fav; syncBar(); renderGrid(); });
+$('moreBtn').addEventListener('click', () => { moreOpen = !moreOpen; syncBar(); });
+$('resetBtn').addEventListener('click', () => { Object.assign(f, { q:'', el:null, cat:null, fav:false, ph:false, game:0, zone:null, bc:'' }); LS.set('portal.showPh', false); LS.set('portal.game', 0); renderChips(); renderGrid(); });
 function visible(){ const q = f.q.trim().toLowerCase();
-  return figures.filter(x => (f.ph || !x.placeholder) && (!q || x.name.toLowerCase().includes(q) || (bcOf(x) && BCLASSES[bcOf(x)].toLowerCase().includes(q))) && (!f.bc || bcOf(x) === f.bc) && (!f.el || x.element === f.el) && (!f.cat || x.category === f.cat) && (!f.fav || favs.has(x.id)) && gameFits(x, f.game) && (!f.zone || metaOf(x).zone === f.zone) && (!f.tm || metaOf(x).tm === 1)); }
+  return figures.filter(x => (f.ph || !x.placeholder) && (!q || x.name.toLowerCase().includes(q) || (bcOf(x) && BCLASSES[bcOf(x)].toLowerCase().includes(q))) && (!f.bc || bcOf(x) === f.bc) && (!f.el || x.element === f.el) && (!f.cat || x.category === f.cat) && (!f.fav || favs.has(x.id)) && gameFits(x, f.game) && (!f.zone || metaOf(x).zone === f.zone)); }
 function label(x){ return x.half ? `${x.name} (${x.half === 'top' ? 'Top' : 'Bottom'})` : x.name; }
-function renderGrid(){ const g = $('grid'); g.replaceChildren(); const list = visible();
+function renderGrid(){ syncBar(); const g = $('grid'); g.replaceChildren(); const list = visible();
   if (!list.length) g.append(h('div', { class:'empty-msg' }, 'No figures match.'));
   for (const x of list.slice(0, 1000)) g.append(h('div', { class:'card' + (x.placeholder ? ' ph' : ''), title:x.placeholder ? 'Placeholder / No Dump' : '', 'data-id':x.id, 'data-el':x.element, role:'button', tabindex:'0', on:{ click:() => pick(x), keydown:e => { if (e.key === 'Enter') pick(x); } } },
     h('div', { class:'art', 'aria-hidden':'true' }, portrait(x.sourceId || x.id, x.element)),
