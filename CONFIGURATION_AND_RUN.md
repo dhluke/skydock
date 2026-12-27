@@ -49,8 +49,8 @@ Published image: `PORT=8787 DATA_ROOT=/srv/skydock docker stack deploy -c swarm/
 
 ## Clean-flash the Pico W
 1. Hold **BOOTSEL**, plug the Pico W into the PC, it mounts as `RPI-RP2`.
-2. Copy `flash_nuke.uf2` ([release asset](https://github.com/dhluke/skydock/releases/latest/download/flash_nuke.uf2); official Raspberry Pi file; wipes flash, incl. any saved Wi-Fi/key). Wait for it to reboot into BOOTSEL again.
-3. Copy `skydock-picow.uf2` (a [release asset](https://github.com/dhluke/skydock/releases/latest/download/skydock-picow.uf2) or your own build; verify its SHA-256; if you place it in `public/` it is also offered under **Settings → Pico W setup & pairing**).
+2. Copy Raspberry Pi's official `flash_nuke.uf2` (get it from the [Raspberry Pi "Resetting flash memory" documentation](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html#resetting-flash-memory); not hosted in this repo; wipes flash, incl. any saved Wi-Fi/key). Wait for it to reboot into BOOTSEL again.
+3. Copy `skydock-picow.uf2` (download [skydock-picow.uf2](https://github.com/dhluke/skydock/releases/latest/download/skydock-picow.uf2) and [SHA256SUMS](https://github.com/dhluke/skydock/releases/latest/download/SHA256SUMS), then run `sha256sum -c --ignore-missing SHA256SUMS`; or use your own build; the `/releases/latest/download/...` links work once the first non-draft release is published, with `skydock-picow.uf2`, `SHA256SUMS` and `THIRD_PARTY_NOTICES.md` attached via GitHub Releases, not tracked in Git; if you place it in `public/` it is also offered under **Settings → Pico W setup & pairing**).
 4. It opens the **SkyDock-Setup** Wi-Fi: join it, browse to `http://192.168.4.1` (plain HTTP), enter your Wi-Fi, the server's `http://<ip>:<PORT>` URL, IP mode and USB mode, Save. It reboots and connects with auth OFF. No Wi-Fi password or key is compiled into the firmware.
 5. The header badge shows **SkyDock** when the heartbeat is fresh, **OFFLINE** otherwise.
 Reset later: plug in and hold BOOTSEL ~3 s in the first 10 s (setup AP again). Serial fallback: `python3 scripts/configure-picow.py --help` (writes `picow-config.json` with secrets: 0600, git-ignored).

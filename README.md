@@ -5,26 +5,69 @@ A touch-friendly web UI and small Node.js server for a Skylanders-style "Portal 
 > **Bring your own assets (BYO).** SkyDock ships **no** Skylanders artwork, dumps, game data or firmware blobs from any game publisher. You supply your own character art and your own NFC dumps, made from figures you own. See [Responsible use](#responsible-use). "Skylanders", "Portal of Power" and related names are trademarks of their respective owners; SkyDock is an independent hobby project, not affiliated with or endorsed by them.
 
 ## 2-minute setup
-Pick one. Then open **http://\<host\>:8787** (change the port with `PORT`, see [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md)).
 
-**1. Docker / Compose** (no build, multi-arch `amd64` + `arm64`)
+| Pick your path | Best for | Jump to |
+|---|---|---|
+| 🐳 **Docker / Compose** (recommended) | Zero build, multi-arch (`amd64` + `arm64`) | [Option 1](#option-1-docker--compose) |
+| 🟢 **Standalone Node.js** | macOS, Linux, Windows (no `.exe` or compiled binaries) | [Option 2](#option-2-standalone-node) |
+| 🔌 **Pico W firmware** | One-time flash + UI pairing | [Option 3](#option-3-pico-w-firmware) |
+
+Then open **http://\<host\>:8787** (change the port with `PORT`, see [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md)).
+
+> [!TIP]
+> Just want to try the UI, with no hardware and no server? Open it and choose the **Mock portal** backend in Settings. State stays in your browser.
+
+> [!IMPORTANT]
+> The container package must exist before `docker pull` works. If the GHCR package is private, set it to **Public** once after the first publish: GitHub Packages → *skydock* → Package settings.
+
+### Option 1: Docker / Compose
+Zero build, multi-arch (`amd64` + `arm64`).
+
 ```bash
 curl -fLO https://raw.githubusercontent.com/dhluke/skydock/main/compose.yml
-docker compose up -d          # pulls ghcr.io/dhluke/skydock:latest; data lives in named volumes
-# or without Compose: docker pull ghcr.io/dhluke/skydock:latest
+docker compose up -d
 ```
+
+This pulls `ghcr.io/dhluke/skydock:latest`. Data lives in named volumes.
+
+Without Compose:
+
+```bash
+docker pull ghcr.io/dhluke/skydock:latest
+```
+
 Swarm: [`swarm/docker-stack.yml`](swarm/docker-stack.yml) (one replica, file-based state, shared storage or a node pin).
 
-**2. Standalone Node** (Node 18+; macOS, Linux, Windows; no `.exe` or compiled binaries)
+### Option 2: Standalone Node
+Node 18+. macOS, Linux and Windows. No `.exe` or compiled binaries.
+
 ```bash
-git clone https://github.com/dhluke/skydock.git && cd skydock
-node server.js                # Windows PowerShell: node server.js   (listens on 127.0.0.1:8787 by default; set HOST=0.0.0.0 for tablets and the Pico W)
+git clone https://github.com/dhluke/skydock.git
+cd skydock
+node server.js
 ```
 
-**3. Pico W** (flash once, pair from the UI)
-Download `skydock-picow.uf2` and `SHA256SUMS` from [GitHub Releases](https://github.com/dhluke/skydock/releases/latest), verify the hash (`sha256sum -c --ignore-missing SHA256SUMS`), hold BOOTSEL, plug in, drop the file on the `RPI-RP2` drive, then pair in **Settings → Pico W setup & pairing**. Details: [Pico W firmware](#pico-w-firmware).
+It listens on `127.0.0.1:8787` by default. Set `HOST=0.0.0.0` for tablets and the Pico W. The command is the same in Windows PowerShell.
 
-> The first release and the container package must exist before these pulls work. If the GHCR package is private, set it to **Public** under GitHub Packages → *skydock* → Package settings once, after the first publish.
+### Option 3: Pico W Firmware
+Flash once, then pair from the UI.
+
+1. Download the firmware and checksums:
+   * Firmware: [`skydock-picow.uf2`](https://github.com/dhluke/skydock/releases/latest/download/skydock-picow.uf2)
+   * Checksums: [`SHA256SUMS`](https://github.com/dhluke/skydock/releases/latest/download/SHA256SUMS)
+2. Verify before flashing (from the download folder):
+
+   ```bash
+   sha256sum -c --ignore-missing SHA256SUMS
+   ```
+
+3. Hold **BOOTSEL**, plug in the Pico W, and drop `skydock-picow.uf2` on the `RPI-RP2` drive.
+4. Pair in **Settings → Pico W setup & pairing**.
+
+Need a clean slate first? Use Raspberry Pi's official [`flash_nuke.uf2`](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html#resetting-flash-memory) (see "Resetting flash memory"). It is not hosted here.
+
+> [!NOTE]
+> The `/releases/latest/download/...` links work as soon as the first non-draft release is published. The `.uf2`, `SHA256SUMS` and `THIRD_PARTY_NOTICES.md` are attached to that release via GitHub Releases and are not tracked in Git. Details: [Pico W firmware](#pico-w-firmware).
 
 ## Features
 * **Two backends** (Settings): **SkyDock** (this server, live) and **Mock portal** (state kept in the browser, no server needed). The mock backend is always available.
@@ -47,18 +90,17 @@ npm install --omit=dev            # optional: sharp, enables art upload
 Docker, Compose-style `.env`, Swarm, firewall rules for a custom `PORT`, and the Pico W clean-flash/pairing steps: [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md). HTTP contract: [`API.md`](API.md).
 
 ## Pico W firmware
-The firmware (`skydock-picow.uf2`) and Raspberry Pi's `flash_nuke.uf2` are **not stored in this repository** (no binaries in Git history). They bundle third-party components (Pico SDK, lwIP, TinyUSB, Infineon CYW43 firmware) with their own notice requirements, so they are published only as **GitHub Release assets** together with `SHA256SUMS` and the licence notices:
+The firmware (`skydock-picow.uf2`) is **not stored in this repository** (no binaries in Git history). It bundles third-party components (Pico SDK, lwIP, TinyUSB, Infineon CYW43 firmware) with their own notice requirements, so it is published only as a **GitHub Release asset** together with `SHA256SUMS` and the licence notices:
 
 | File | Latest release | Pinned (replace `vX.Y.Z`) |
 |---|---|---|
 | `skydock-picow.uf2` | `https://github.com/dhluke/skydock/releases/latest/download/skydock-picow.uf2` | `https://github.com/dhluke/skydock/releases/download/vX.Y.Z/skydock-picow.uf2` |
-| `flash_nuke.uf2` | `https://github.com/dhluke/skydock/releases/latest/download/flash_nuke.uf2` | `https://github.com/dhluke/skydock/releases/download/vX.Y.Z/flash_nuke.uf2` |
 | `SHA256SUMS` | `https://github.com/dhluke/skydock/releases/latest/download/SHA256SUMS` | `https://github.com/dhluke/skydock/releases/download/vX.Y.Z/SHA256SUMS` |
 | notices | `https://github.com/dhluke/skydock/releases/latest/download/THIRD_PARTY_NOTICES.md` | same pattern |
 
 (The links work once the first release is published.) Prefer pinned URLs for reproducible setups.
 
-* **`flash_nuke.uf2`** is Raspberry Pi's official flash-erase image (from the `pico-examples` project, see Raspberry Pi's Pico documentation). Use the copy attached to the release or build/download it from Raspberry Pi yourself.
+* **`flash_nuke.uf2`** is Raspberry Pi's official flash-erase image. Get it from the [Raspberry Pi "Resetting flash memory" documentation](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html#resetting-flash-memory); it is not hosted in this repository.
 * **Building the firmware yourself:** use the Pico SDK with the Pico W board selected, e.g. `cmake -DPICO_BOARD=pico_w ..` (a plain `pico` build has no Wi-Fi and will not work). Wi-Fi settings and the API key are never compiled in.
 * **Verify before flashing:**
 ```bash
