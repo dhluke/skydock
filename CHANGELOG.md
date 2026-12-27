@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
-* **Figure nicknames:** the optional nickname stored in a figure's save data (UTF-16LE, same best-effort decode as Creation Crystals) is shown when present. Priority: custom rename > dump nickname > catalog name. Read-only; XP/gold write-back is unchanged. Non-Latin, markup or control-character values are ignored.
+## 1.0.2
+* **Nicknames now read from real dumps:** the in-game name of an Imaginator (Creation Crystal) or figure is shown automatically, so you no longer have to rename it by hand. The game stores it as single-byte ASCII (upper case) at the start of decrypted block 0x0A / 0x26; the earlier UTF-16 guess never matched real data and fell back to "<Element> Imaginator #N". The UTF-16 reading stays as a fallback. Priority: custom rename > dump nickname > catalog name. Read-only; XP/gold write-back is unchanged. Names must be printable Latin text up to 16 characters; markup and control characters are ignored.
+* Tests: real-format nickname cases (both save areas, 16-character name, hostile input).
 
 ## 1.0.1
 * **Remember this browser:** sliding sessions (default 30 days, `SKYDOCK_SESSION_DAYS` 1-90, renewed on use); unticked = 12 h.

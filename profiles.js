@@ -48,15 +48,22 @@ function parseDump(buf) {
   if (!best) return null;
   return { level: levelFromXp(best.xp), xp: best.xp, gold: best.gold, area: best.area, name: parseName(buf, best.area) };
 }
-// ref: best-effort Imaginator nickname. Candidate field = decrypted blocks 0x0A + 0x0C (area 0) / 0x26 + 0x28 (area 1), 32 B UTF-16LE,
-// NUL-terminated (0x0B/0x27 are sector trailers). NOT yet verified against a real synced Imaginator dump: anything that is not a short
-// Latin-script name decodes to '' so the UI falls back to "<Element> Imaginator #N" instead of showing noise.
+// Imaginator nickname. VERIFIED on a real synced Imaginator dump (Dec 2026): the game stores the name as single-byte ASCII (upper case),
+// NUL-padded, at the start of decrypted block 0x0A (area 0) / 0x26 (area 1), 16 bytes max. The earlier guess (32 B UTF-16LE over
+// 0x0A+0x0C) never matched real data, so it is kept only as a fallback. Anything that is not a short Latin-script name decodes to ''
+// so the UI falls back to "<Element> Imaginator #N" instead of showing noise.
 const PARSED_NAME_RE = /^(?=.*\p{L})[\p{Script=Latin}\p{N} '.!?&-]{1,16}$/u;
 function parseName(buf, area) {
   if (!Buffer.isBuffer(buf) || buf.length !== DUMP_SIZE || (area !== 0 && area !== 1)) return '';
   try {
     const b0 = area ? 0x26 : 0x0a, b1 = area ? 0x28 : 0x0c;
-    const raw = Buffer.concat([cryptBlock(buf, b0, false), cryptBlock(buf, b1, false)]);
+    const first = cryptBlock(buf, b0, false);
+    let n = 0; while (n < 16 && first[n]) n++;
+    if (n > 0 && first.subarray(n).every(x => x === 0) && first.subarray(0, n).every(x => x >= 0x20 && x <= 0x7e)) {
+      const s = first.subarray(0, n).toString('latin1').trim();
+      if (PARSED_NAME_RE.test(s)) return s;
+    }
+    const raw = Buffer.concat([first, cryptBlock(buf, b1, false)]);          // legacy guess: UTF-16LE over two blocks
     let end = 0; while (end + 1 < raw.length && (raw[end] | raw[end + 1])) end += 2;
     const s = raw.subarray(0, end).toString('utf16le').trim();
     return PARSED_NAME_RE.test(s) ? s : '';
