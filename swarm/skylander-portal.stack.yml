@@ -1,0 +1,58 @@
+# SkyDock Swarm stack example.
+# Deploy: DATA_ROOT=/srv/skydock PORT=8787 docker stack deploy -c skylander-portal.stack.yml skydock
+# DATA_ROOT must exist on every node that may run the task (shared filesystem for mobility), with subdirs data/ dumps/ profiles/
+# owned by uid 1000, and the app files (server.js, public/, assets/, ...) copied into it.
+# If you change PORT away from 8787, open/allow that TCP port in your firewall/VLAN rules (see CONFIGURATION_AND_RUN.md).
+version: "3.8"
+services:
+  portal:
+    image: node:22-alpine
+    command: ["node", "server.js"]
+    working_dir: /app
+    user: "1000:1000"
+    read_only: true
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "${PORT:-8787}"
+    # networks: [default, proxy-net]   # optional: attach to a shared overlay so a reverse proxy can reach this service
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    volumes:
+      # code + assets: read-only (the app never writes them); data/ and dumps/ are the only writable paths
+      - type: bind
+        source: ${DATA_ROOT:-/srv/skydock}
+        target: /app
+        read_only: true
+      - type: bind
+        source: ${DATA_ROOT:-/srv/skydock}/data
+        target: /app/data
+      - type: bind
+        source: ${DATA_ROOT:-/srv/skydock}/dumps
+        target: /app/dumps
+      # ref: profile/save-slot state (index.json + slot_NN/*.bin), separate from master dumps and the manifest
+      - type: bind
+        source: ${DATA_ROOT:-/srv/skydock}/profiles
+        target: /app/profiles
+    ports:
+      - target: ${PORT:-8787}
+        published: ${PORT:-8787}
+        protocol: tcp
+        mode: ingress
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${PORT:-8787}/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      replicas: 1
+      restart_policy: { condition: any, delay: 5s }
+      update_config: { order: stop-first, failure_action: rollback }
+      resources:
+        limits: { memory: 256M }
+
+networks:
+  default: {}
+  # proxy-net:
+  #   external: true   # shared overlay created outside this stack

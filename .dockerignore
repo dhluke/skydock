@@ -1,0 +1,17 @@
+.git
+.env
+.env.*
+data/
+dumps/
+profiles/
+node_modules/
+picow-config.json
+*.uf2
+*.bak
+*.pre-*
+assets/manifest.json
+assets/images/
+public/downloads/
+test/
+tools/
+scripts/

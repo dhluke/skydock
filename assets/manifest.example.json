@@ -1,0 +1,10 @@
+{
+ "example-figure": {
+  "name": "Example Figure",
+  "element": "magic",
+  "category": "skylander",
+  "image": "/assets/images/characters/example-figure.png",
+  "fallbackElementIcon": "/assets/images/elements/magic.png",
+  "source": "own-art"
+ }
+}

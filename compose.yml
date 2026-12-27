@@ -1,0 +1,23 @@
+# SkyDock Compose example: cp .env.example .env && docker compose up -d
+services:
+  skydock:
+    build: .
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "${PORT:-8787}"
+      SKYDOCK_DIRECT_URL: "${SKYDOCK_DIRECT_URL:-}"
+      SKYDOCK_API_KEY: "${SKYDOCK_API_KEY:-}"
+      API_AUTH_ENABLED: "${API_AUTH_ENABLED:-}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-}"
+    ports: ["${PORT:-8787}:${PORT:-8787}"]
+    volumes:
+      - ./data:/app/data
+      - ./dumps:/app/dumps
+      - ./profiles:/app/profiles
+      # - ./assets:/app/assets:ro   # your own art + manifest.json

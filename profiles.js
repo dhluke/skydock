@@ -1,0 +1,312 @@
+'use strict';
+// Profile & Save System. Zero dependencies.
+// 50 save slots, stored ONLY under <profilesDir> (index.json + slot_NN/<figureId>.bin).
+// Never touches master dumps (dumps/) or assets/manifest.json. All writes are temp-file + fsync + rename.
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+
+const SLOT_COUNT = 50, DUMP_SIZE = 1024;
+const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const NAME_RE = /^[\p{L}\p{N} ()'.&\/_-]{1,40}$/u;
+const SLOT_RE = /^(?:[1-9]|[1-4][0-9]|50)$/;           // decimal digits only: no padding, no signs, no dots
+const pad = n => String(n).padStart(2, '0');
+const fail = (code, msg, extra) => Object.assign(new Error(msg), { code }, extra || {});
+
+// ---- Skylanders tag crypto. Block key = MD5(blocks 0-1 (32 B) || block# (1 B) || 0x35-byte constant).
+// ref: the 53-byte constant is 0x20 + 'Copyright (C) 2010 Activision. All Rights Reserved. ' (52 chars). It was previously built as the
+// 52 chars + NUL, so every key was wrong and every block decrypted to noise (random XP/gold, almost always Lv 20). Verified on real dumps.
+const COPYRIGHT = Buffer.concat([Buffer.from([0x20]), Buffer.from('Copyright (C) 2010 Activision. All Rights Reserved. ', 'latin1')]);
+function blockKey(dump, blk) {
+  return crypto.createHash('md5').update(Buffer.concat([dump.subarray(0, 0x20), Buffer.from([blk]), COPYRIGHT])).digest();
+}
+const encrypted = blk => blk >= 8 && blk % 4 !== 3;     // blocks 0-7 and sector trailers are plain
+function cryptBlock(dump, blk, enc) {
+  const c = (enc ? crypto.createCipheriv : crypto.createDecipheriv)('aes-128-ecb', blockKey(dump, blk), null);
+  c.setAutoPadding(false);
+  return Buffer.concat([c.update(dump.subarray(blk * 16, blk * 16 + 16)), c.final()]);
+}
+// Cumulative XP needed for level N (index N-1). 1-10 are the Spyro's Adventure values; 11-20 are APPROXIMATE
+// (later-game tables differ per game). XP and gold are read exactly; level is derived from XP.
+const XP_TABLE = [0, 1000, 2200, 3800, 6000, 9000, 13000, 18200, 24000, 33000, 42500, 53500, 65500, 78500, 92500, 107500, 123500, 140500, 158500, 197500];
+const levelFromXp = xp => { let l = 1; for (let i = 0; i < XP_TABLE.length; i++) if (xp >= XP_TABLE[i]) l = i + 1; return l; };
+const MAX_XP = 1000000, MAX_GOLD = 65535;
+// Area-header CRC16: CRC-CCITT (poly 0x1021, init 0xFFFF) over header bytes 0..13 followed by 05 00, stored u16le at 14..15.
+// A wrong key / blank (never-written, all-zero) area fails this with p = 1 - 2^-16, so noise can no longer pose as XP/gold.
+function crc16(b) { let r = 0xffff; for (const x of b) { r ^= x << 8; for (let i = 0; i < 8; i++) r = (r & 0x8000) ? ((r << 1) ^ 0x1021) & 0xffff : (r << 1) & 0xffff; } return r; }
+const headerOk = b => crc16(Buffer.concat([b.subarray(0, 14), Buffer.from([5, 0])])) === (b[14] | (b[15] << 8));
+
+// Area header = block 0x08 (area 0) or 0x24 (area 1): XP u24le @0, gold u16le @3, area sequence u8 @9. Newer area wins.
+// Returns {level, xp, gold, area} or null if the buffer is not a plausible dump. Each area header's CRC16 is verified (a failing area is ignored).
+function parseDump(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length !== DUMP_SIZE) return null;
+  let best = null;
+  for (const [area, blk] of [[0, 0x08], [1, 0x24]]) {
+    let b; try { b = cryptBlock(buf, blk, false); } catch { return null; }
+    const seq = b[9], xp = b[0] | (b[1] << 8) | (b[2] << 16), gold = b[3] | (b[4] << 8);
+    if (!headerOk(b) || xp > MAX_XP || gold > MAX_GOLD) continue;       // CRC bad (wrong key / blank / torn write): ignore this area
+    if (!best || ((seq - best.seq + 256) % 256 < 128 && seq !== best.seq)) best = { area, seq, xp, gold };
+  }
+  if (!best) return null;
+  return { level: levelFromXp(best.xp), xp: best.xp, gold: best.gold, area: best.area, name: parseName(buf, best.area) };
+}
+// ref: best-effort Imaginator nickname. Candidate field = decrypted blocks 0x0A + 0x0C (area 0) / 0x26 + 0x28 (area 1), 32 B UTF-16LE,
+// NUL-terminated (0x0B/0x27 are sector trailers). NOT yet verified against a real synced Imaginator dump: anything that is not a short
+// Latin-script name decodes to '' so the UI falls back to "<Element> Imaginator #N" instead of showing noise.
+const PARSED_NAME_RE = /^(?=.*\p{L})[\p{Script=Latin}\p{N} '.!?&-]{1,16}$/u;
+function parseName(buf, area) {
+  if (!Buffer.isBuffer(buf) || buf.length !== DUMP_SIZE || (area !== 0 && area !== 1)) return '';
+  try {
+    const b0 = area ? 0x26 : 0x0a, b1 = area ? 0x28 : 0x0c;
+    const raw = Buffer.concat([cryptBlock(buf, b0, false), cryptBlock(buf, b1, false)]);
+    let end = 0; while (end + 1 < raw.length && (raw[end] | raw[end + 1])) end += 2;
+    const s = raw.subarray(0, end).toString('utf16le').trim();
+    return PARSED_NAME_RE.test(s) ? s : '';
+  } catch { return ''; }
+}
+const ELEMENTS = ['fire', 'water', 'life', 'earth', 'air', 'tech', 'undead', 'magic', 'light', 'dark'];
+const TEMPLATE_RE = /^(?:legendary-)?(fire|water|life|earth|air|tech|undead|magic|light|dark)-[a-z0-9-]+-creation-crystal$/;
+const templateElement = id => { const m = TEMPLATE_RE.exec(String(id)); return m ? m[1] : null; };
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MAX_CRYSTALS = 200;
+// test helper: build an encrypted 1 KB image with given stats in area `area` (uid/type fields are synthetic)
+function buildDump({ xp, gold, seq = 1, area = 0, uid = Buffer.from([0xde, 0xad, 0xbe, 0xef]) }) {
+  const d = Buffer.alloc(DUMP_SIZE); uid.copy(d, 0); d[4] = uid[0] ^ uid[1] ^ uid[2] ^ uid[3];
+  const put = (blk, x, g, sq) => {
+    const plain = Buffer.alloc(16);
+    plain[0] = x & 255; plain[1] = (x >> 8) & 255; plain[2] = (x >> 16) & 255; plain[3] = g & 255; plain[4] = (g >> 8) & 255; plain[9] = sq; const cc = crc16(Buffer.concat([plain.subarray(0, 14), Buffer.from([5, 0])])); plain[14] = cc & 255; plain[15] = cc >> 8;
+    const c = crypto.createCipheriv('aes-128-ecb', blockKey(d, blk), null); c.setAutoPadding(false);
+    Buffer.concat([c.update(plain), c.final()]).copy(d, blk * 16);
+  };
+  put(area ? 0x08 : 0x24, 0, 0, seq - 1 & 255); put(area ? 0x24 : 0x08, xp, gold, seq);   // other area = older, empty
+  return d;
+}
+
+function atomicWrite(file, data, mode = 0o600) {
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+  const fd = fs.openSync(tmp, 'wx', mode);
+  try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); } catch (e) { fs.closeSync(fd); try { fs.unlinkSync(tmp); } catch {} throw e; }
+  fs.closeSync(fd);
+  try { fs.renameSync(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch {} throw e; }
+}
+
+function init({ dir, now = () => new Date().toISOString(), exists = () => true, onChange = () => {} }) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
+  const root = fs.realpathSync(dir);
+  const idxFile = path.join(root, 'index.json');
+  const blank = n => ({ slot_number: n, name: '', is_empty: true, auto_save: true, created_at: null, updated_at: null, last_played_at: null, fresh: false, portal: null, figures: {}, crystals: {}, crystal_seq: {} });
+  let idx = { version: 1, rev: 0, active_slot: null, slots: {} };
+  try { idx = Object.assign(idx, JSON.parse(fs.readFileSync(idxFile, 'utf8'))); }
+  catch (e) { if (e.code !== 'ENOENT') { try { fs.renameSync(idxFile, `${idxFile}.corrupt-${Date.now()}`); } catch {} } }
+  for (let n = 1; n <= SLOT_COUNT; n++) idx.slots[n] = Object.assign(blank(n), idx.slots[n], { slot_number: n });
+  if (!Object.hasOwn(idx.slots, idx.active_slot) || idx.slots[idx.active_slot].is_empty) idx.active_slot = null;
+  // leftover temp files from a crash mid-write are garbage by construction (rename never happened)
+  const sweep = d => { try { for (const f of fs.readdirSync(d)) if (/^\..*\.tmp-/.test(f)) fs.unlinkSync(path.join(d, f)); } catch {} };
+  sweep(root); for (let n = 1; n <= SLOT_COUNT; n++) { sweep(path.join(root, `slot_${pad(n)}`)); sweep(path.join(root, `slot_${pad(n)}`, 'crystals')); }
+  const persist = () => { idx.rev++; atomicWrite(idxFile, JSON.stringify(idx)); };
+  if (!fs.existsSync(idxFile)) persist();
+  // ref: re-derive level/xp/gold of every saved .bin from the file itself (fixes values written by the old broken key). Returns #entries changed.
+  function reparse() {
+    let changed = 0;
+    for (let n = 1; n <= SLOT_COUNT; n++) {
+      const s = idx.slots[n]; if (!s || s.is_empty) continue;
+      for (const [id, e] of Object.entries(s.figures)) {
+        if (!e.has_modified_dump || !ID_RE.test(id)) continue;
+        let buf; try { buf = fs.readFileSync(path.join(slotDir0(n), id + '.bin')); } catch { continue; }
+        const st = parseDump(buf), v = st ? { level: st.level, xp: st.xp, gold: st.gold } : { level: null, xp: null, gold: null };
+        if (e.level !== v.level || e.xp !== v.xp || e.gold !== v.gold) { Object.assign(e, v); changed++; }
+      }
+    }
+    for (let n = 1; n <= SLOT_COUNT; n++) {                 // ref: saved Creation Crystals
+      const s = idx.slots[n]; if (!s || s.is_empty) continue;
+      for (const [id, e] of Object.entries(s.crystals || {})) {
+        if (!UUID_RE.test(id)) continue;
+        let buf; try { buf = fs.readFileSync(path.join(slotDir0(n), 'crystals', id + '.bin')); } catch { continue; }
+        const st = parseDump(buf), v = { level: st ? st.level : null, xp: st ? st.xp : null, gold: st ? st.gold : null, parsed_name: st ? st.name : '' };
+        if (e.level !== v.level || e.xp !== v.xp || e.gold !== v.gold || e.parsed_name !== v.parsed_name) { Object.assign(e, v); changed++; }
+      }
+    }
+    if (changed) persist();
+    return changed;
+  }
+  function slotDir0(n) { return path.join(root, `slot_${pad(n)}`); }
+  try { const c = reparse(); if (c) console.log(`[profiles] reparsed ${c} saved figure(s)`); } catch (e) { console.error('[profiles] reparse failed:', e.message); }
+
+  const slotNum = s => { if (!SLOT_RE.test(String(s))) throw fail(400, 'slot must be 1-50'); return +s; };
+  const slotDir = n => path.join(root, `slot_${pad(n)}`);
+  const binPath = (n, figId) => {
+    if (!ID_RE.test(String(figId))) throw fail(400, 'invalid figure id');
+    const p = path.join(slotDir(n), figId + '.bin');
+    if (path.dirname(p) !== slotDir(n)) throw fail(400, 'invalid path');
+    return p;
+  };
+  const wipeDir = n => { wipeCrystals(n); const d = slotDir(n); try { for (const f of fs.readdirSync(d)) if (/\.bin$/.test(f) || /^\..*\.tmp-/.test(f)) fs.unlinkSync(path.join(d, f)); } catch (e) { if (e.code !== 'ENOENT') throw e; } };
+  const crDir = n => path.join(slotDir(n), 'crystals');
+  // ref: per-profile team presets live in slot_NN/presets.json (survives reset; removed on clear / replaced on save-as)
+  const presetFile = n => path.join(slotDir(n), 'presets.json');
+  const dropPresets = n => { try { fs.unlinkSync(presetFile(n)); } catch (e) { if (e.code !== 'ENOENT') throw e; } };
+  const wipeCrystals = n => { try { for (const f of fs.readdirSync(crDir(n))) if (/\.bin$/.test(f) || /^\..*\.tmp-/.test(f)) fs.unlinkSync(path.join(crDir(n), f)); } catch (e) { if (e.code !== 'ENOENT') throw e; } };
+  const crPath = (n, id) => { if (!UUID_RE.test(String(id))) throw fail(400, 'invalid crystal id'); return path.join(crDir(n), id + '.bin'); };
+  const figCount = s => Object.values(s.figures).filter(x => x.has_modified_dump).length;
+  const summary = s => ({ slot_number: s.slot_number, name: s.name, is_empty: s.is_empty, is_active: idx.active_slot === s.slot_number, auto_save: s.auto_save,
+    created_at: s.created_at, updated_at: s.updated_at, last_played_at: s.last_played_at, figure_count: figCount(s), crystal_count: Object.keys(s.crystals || {}).length, fresh: s.fresh });
+  const cleanName = (v, dflt) => {
+    if (v === undefined || v === null || v === '') return dflt;
+    if (typeof v !== 'string' || !NAME_RE.test(v.trim()) || v.includes('..')) throw fail(400, 'invalid name (1-40 letters, digits, space and ( ) \' . & / _ -)');
+    return v.trim();
+  };
+  const active = () => idx.active_slot ? idx.slots[idx.active_slot] : null;
+
+  // ---- ref Creation Crystals: saved per profile under slot_NN/crystals/<uuid>.bin; the master template dump is never written.
+  const crView = (n, id, e) => {
+    const name = e.name || e.parsed_name || e.fallback_name;
+    return { id, template_id: e.template_id, element: e.element, name, custom_name: !!e.name, name_source: e.name ? 'custom' : e.parsed_name ? 'dump' : 'fallback',
+      favorite: !!e.favorite, level: e.level, xp: e.xp, gold: e.gold, created_at: e.created_at, updated_at: e.updated_at, last_played_at: e.last_played_at, slot: n };
+  };
+  const crStats = buf => { const st = parseDump(buf); return { level: st ? st.level : null, xp: st ? st.xp : null, gold: st ? st.gold : null, parsed_name: st ? st.name : '' }; };
+  function crCreate(a, templateId, buf, extra) {
+    if (Object.keys(a.crystals).length >= MAX_CRYSTALS) throw fail(409, `crystal limit reached (${MAX_CRYSTALS} per profile)`);
+    const element = templateElement(templateId), t = now(); let id; do id = crypto.randomUUID(); while (a.crystals[id]);
+    fs.mkdirSync(crDir(a.slot_number), { recursive: true, mode: 0o750 }); atomicWrite(crPath(a.slot_number, id), buf);
+    const nseq = (a.crystal_seq[element] || 0) + 1; a.crystal_seq[element] = nseq;
+    a.crystals[id] = Object.assign({ template_id: templateId, element, fallback_name: `${element[0].toUpperCase() + element.slice(1)} Imaginator #${nseq}`, name: null, favorite: false,
+      created_at: t, updated_at: t, last_played_at: t }, crStats(buf), extra);
+    return id;
+  }
+  function syncCrystal(a, templateId, buf, crystalId) {
+    const n = a.slot_number, t = now(); let id = crystalId && UUID_RE.test(String(crystalId)) && a.crystals[crystalId] ? crystalId : null, created = false, same = false;
+    if (id) {
+      try { same = fs.readFileSync(crPath(n, id)).equals(buf); } catch {}
+      if (!same) { fs.mkdirSync(crDir(n), { recursive: true, mode: 0o750 }); atomicWrite(crPath(n, id), buf); }
+      Object.assign(a.crystals[id], crStats(buf), { updated_at: t, last_played_at: t });
+    } else { id = crCreate(a, templateId, buf); created = true; }       // first write onto a blank template: clone, never overwrite
+    a.updated_at = t; persist();
+    const view = crView(n, id, a.crystals[id]);
+    const out = { saved: true, unchanged: same, crystal: true, crystal_id: id, crystal_created: created, parsed: view.level != null, active_slot: n, figure_id: templateId, level: view.level, xp: view.xp, gold: view.gold, name: view.name, updated_at: t };
+    onChange({ type: created ? 'crystal.created' : 'crystal.update', slot: n, crystal: view, rev: idx.rev });
+    return out;
+  }
+  const crGet = (s, id) => { const n = slotNum(s), x = idx.slots[n]; if (!UUID_RE.test(String(id)) || !x.crystals[id]) throw fail(404, 'unknown crystal'); return [n, x, x.crystals[id]]; };
+
+  const api = {
+    templateElement, ELEMENTS,
+    crystals: s => { const n = slotNum(s), x = idx.slots[n];
+      return { slot: n, is_active: idx.active_slot === n, crystals: Object.entries(x.crystals).map(([id, e]) => crView(n, id, e)).sort((a, b) => (b.favorite - a.favorite) || String(b.last_played_at).localeCompare(String(a.last_played_at))) }; },
+    crystalView(id) { const a = active(); return a && UUID_RE.test(String(id)) && a.crystals[id] ? crView(a.slot_number, id, a.crystals[id]) : null; },
+    crystalExists: id => { const a = active(); return !!(a && UUID_RE.test(String(id)) && a.crystals[id]); },
+    crystalDump(id) { const a = active(); if (!a || !UUID_RE.test(String(id)) || !a.crystals[id]) return null; const p = crPath(a.slot_number, id); return fs.existsSync(p) ? p : null; },
+    crystalPatch(s, id, body) {
+      const [n, x, e] = crGet(s, id);
+      if (body.name === undefined && body.favorite === undefined) throw fail(400, 'nothing to change');
+      if (body.favorite !== undefined && typeof body.favorite !== 'boolean') throw fail(400, 'favorite must be boolean');
+      if (body.name !== undefined) { if (body.name !== null && typeof body.name !== 'string') throw fail(400, 'invalid name'); e.name = body.name === null || body.name === '' ? null : cleanName(body.name); }   // ''/null = back to parsed/fallback name
+      if (body.favorite !== undefined) e.favorite = body.favorite;
+      e.updated_at = now(); x.updated_at = e.updated_at; persist();
+      const v = crView(n, id, e); onChange({ type: 'crystal.changed', slot: n, crystal: v, rev: idx.rev }); return v;
+    },
+    crystalDelete(s, id) {
+      const [n, x] = crGet(s, id);
+      try { fs.unlinkSync(crPath(n, id)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      delete x.crystals[id]; x.updated_at = now(); persist();
+      onChange({ type: 'crystal.deleted', slot: n, crystal_id: id, rev: idx.rev }); return { deleted: id, slot: n };
+    },
+    crystalDuplicate(s, id) {
+      const [n, x, e] = crGet(s, id); const t = now();
+      let buf; try { buf = fs.readFileSync(crPath(n, id)); } catch { throw fail(409, 'crystal file missing'); }
+      const nm = `${e.name || e.parsed_name || e.fallback_name} (copy)`;
+      const nid = crCreate(x, e.template_id, buf, { name: NAME_RE.test(nm) ? nm : null, favorite: false });
+      x.updated_at = t; persist(); const v = crView(n, nid, x.crystals[nid]); onChange({ type: 'crystal.created', slot: n, crystal: v, rev: idx.rev }); return v;
+    },
+    crystalTouch(s, id) {                     // mark as played when loaded onto the portal (active profile only)
+      const [n, x, e] = crGet(s, id); if (idx.active_slot !== n) throw fail(409, 'profile is not active: load it first');
+      e.last_played_at = now(); persist(); const v = crView(n, id, e); onChange({ type: 'crystal.changed', slot: n, crystal: v, rev: idx.rev }); return v;
+    },
+    SLOT_COUNT, parseDump, reparse,
+    // ref: presets plumbing (validated slot only; the preset store never builds paths itself)
+    presetPath(s) { const n = slotNum(s); return { n, file: presetFile(n), dir: slotDir(n), active: idx.active_slot === n, empty: idx.slots[n].is_empty }; },
+    list: () => ({ active_slot: idx.active_slot, rev: idx.rev, slots: Object.values(idx.slots).map(summary), overlay: active() ? { slot: idx.active_slot, fresh: active().fresh, figures: active().figures } : null }),
+    get: s => { const n = slotNum(s), x = idx.slots[n]; return Object.assign(summary(x), { figures: x.figures, portal: x.portal }); },
+    config: () => { const a = active(); return { ok: true, active_slot: idx.active_slot, active_name: a ? a.name : null, auto_save: a ? a.auto_save : false, rev: idx.rev, server_time: now() }; },
+    // value shown for a figure under the active profile (or null = no overlay)
+    overlay(figId) {
+      const a = active(); if (!a) return null;
+      const e = Object.hasOwn(a.figures, figId) ? a.figures[figId] : undefined;
+      if (e) return { level: e.level, xp: e.xp, gold: e.gold, modified: !!e.has_modified_dump };
+      return a.fresh ? { level: 1, xp: 0, gold: 0, modified: false } : null;
+    },
+    activeDump(figId) {                                 // path of the active slot's modified dump for a figure, or null
+      const a = active(); if (!a || !Object.hasOwn(a.figures, figId) || !a.figures[figId].has_modified_dump) return null;
+      const p = binPath(a.slot_number, figId); return fs.existsSync(p) ? p : null;
+    },
+    save(s, body, currentPortal) {
+      const n = slotNum(s), x = idx.slots[n], t = now();
+      if (!x.is_empty && body.confirm !== true) throw fail(409, 'slot is occupied: resend with confirm=true to overwrite', { needs_confirm: true });
+      const name = cleanName(body.name, x.is_empty ? `Profile ${pad(n)}` : x.name);
+      const src = active();
+      fs.mkdirSync(slotDir(n), { recursive: true, mode: 0o750 });
+      if (src && src.slot_number !== n) {            // snapshot the active profile into the target slot
+        wipeDir(n); const figs = {};
+        for (const [id, e] of Object.entries(src.figures)) {
+          if (e.has_modified_dump) { try { atomicWrite(binPath(n, id), fs.readFileSync(binPath(src.slot_number, id))); } catch (er) { if (er.code === 'ENOENT') { figs[id] = Object.assign({}, e, { has_modified_dump: false }); continue; } throw er; } }
+          figs[id] = Object.assign({}, e);
+        }
+        x.figures = figs; x.fresh = src.fresh;
+        const crs = {}; fs.mkdirSync(crDir(n), { recursive: true, mode: 0o750 });
+        for (const [id, e] of Object.entries(src.crystals || {})) {
+          try { atomicWrite(crPath(n, id), fs.readFileSync(crPath(src.slot_number, id))); crs[id] = Object.assign({}, e); } catch (er) { if (er.code !== 'ENOENT') throw er; }
+        }
+        x.crystals = crs; x.crystal_seq = Object.assign({}, src.crystal_seq);
+        try { atomicWrite(presetFile(n), fs.readFileSync(presetFile(src.slot_number))); } catch (er) { if (er.code !== 'ENOENT') throw er; if (er.code === 'ENOENT') dropPresets(n); }
+      } else if (!src) { wipeDir(n); dropPresets(n); x.figures = {}; x.fresh = false; x.crystals = {}; x.crystal_seq = {}; }
+      x.name = name; x.is_empty = false; x.created_at = x.created_at || t; x.updated_at = t; x.last_played_at = t;
+      if (typeof body.auto_save === 'boolean') x.auto_save = body.auto_save;
+      x.portal = currentPortal ? JSON.parse(JSON.stringify(currentPortal)) : null;
+      idx.active_slot = n; persist(); onChange({ type: 'profile.active', ...api.config() });
+      return api.get(n);
+    },
+    load(s) {
+      const n = slotNum(s), x = idx.slots[n]; if (x.is_empty) throw fail(409, 'slot is empty');
+      x.last_played_at = now(); idx.active_slot = n; persist();
+      onChange({ type: 'profile.active', ...api.config() });
+      return api.get(n);
+    },
+    patch(s, body) {
+      const n = slotNum(s), x = idx.slots[n]; if (x.is_empty) throw fail(409, 'slot is empty: save to it first');
+      if (body.name === undefined && body.auto_save === undefined) throw fail(400, 'nothing to change');
+      if (body.auto_save !== undefined && typeof body.auto_save !== 'boolean') throw fail(400, 'auto_save must be boolean');
+      if (body.name !== undefined) { if (typeof body.name !== 'string') throw fail(400, 'invalid name'); x.name = cleanName(body.name); }
+      if (body.auto_save !== undefined) x.auto_save = body.auto_save;
+      x.updated_at = now(); persist(); onChange({ type: 'profile.changed', ...api.config() });
+      return api.get(n);
+    },
+    clear(s) {
+      const n = slotNum(s);
+      wipeDir(n); dropPresets(n); idx.slots[n] = blank(n); if (idx.active_slot === n) idx.active_slot = null;
+      persist(); onChange({ type: 'profile.active', ...api.config() }); return summary(idx.slots[n]);
+    },
+    reset(s) {
+      const n = slotNum(s), x = idx.slots[n]; if (x.is_empty) throw fail(409, 'slot is empty');
+      wipeDir(n); x.figures = {}; x.crystals = {}; x.crystal_seq = {}; x.fresh = true; x.portal = null; x.updated_at = now(); persist();
+      onChange({ type: 'profile.active', ...api.config() }); return api.get(n);
+    },
+    // Pico W write intercept. Returns {saved, reason?, ...}. Throws only on bad input.
+    sync(figId, buf, ctx = {}) {
+      if (!ID_RE.test(String(figId))) throw fail(400, 'invalid figure id');
+      if (!Buffer.isBuffer(buf) || buf.length !== DUMP_SIZE) throw fail(400, `payload must be exactly ${DUMP_SIZE} bytes`);
+      if (!exists(figId)) throw fail(404, 'unknown figure');
+      const a = active();
+      if (!a) return { saved: false, reason: 'no active profile' };
+      if (!a.auto_save) return { saved: false, reason: 'auto-save off', active_slot: a.slot_number };
+      if (templateElement(figId)) return syncCrystal(a, figId, buf, ctx.crystalId);   // ref: Creation Crystals never touch a.figures / master
+      const p = binPath(a.slot_number, figId), prev = Object.hasOwn(a.figures, figId) ? a.figures[figId] : undefined;
+      let same = false; try { same = fs.readFileSync(p).equals(buf); } catch {}
+      if (!same) { fs.mkdirSync(slotDir(a.slot_number), { recursive: true, mode: 0o750 }); atomicWrite(p, buf); }
+      const st = parseDump(buf), t = now();
+      a.figures[figId] = { level: st ? st.level : (prev ? prev.level : null), xp: st ? st.xp : (prev ? prev.xp : null), gold: st ? st.gold : (prev ? prev.gold : null), has_modified_dump: true, updated_at: t };
+      a.updated_at = t; persist();
+      const out = { saved: true, unchanged: same, parsed: !!st, active_slot: a.slot_number, figure_id: figId, ...a.figures[figId] };
+      onChange({ type: 'figure.update', slot: a.slot_number, figure_id: figId, level: out.level, xp: out.xp, gold: out.gold, parsed: !!st, updated_at: t, rev: idx.rev });
+      return out;
+    },
+  };
+  return api;
+}
+module.exports = init; module.exports.parseDump = parseDump; module.exports.buildDump = buildDump; module.exports.atomicWrite = atomicWrite; module.exports.parseName = parseName; module.exports.templateElement = templateElement;

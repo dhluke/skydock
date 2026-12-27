@@ -1,0 +1,55 @@
+'use strict';
+// ref Creation Crystal test. Usage: node test/crystals.test.js  (spawns server on scratch profiles/data/dumps dirs; never touches live data)
+const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
+const { buildDump, parseName } = require('../profiles');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crys-')), PORT = 8890 + Math.floor(Math.random() * 100), B = `http://127.0.0.1:${PORT}`;
+const dirs = { profiles: path.join(tmp, 'profiles'), data: path.join(tmp, 'data'), dumps: path.join(tmp, 'dumps') };
+let fails = 0; const ok = (c, n) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) fails++; };
+const J = (m, p, b) => fetch(B + p, { method: m, headers: b !== undefined ? { 'Content-Type': 'application/json' } : {}, body: b !== undefined ? JSON.stringify(b) : undefined }).then(async x => ({ s: x.status, j: await x.json().catch(() => ({})) }));
+const raw = (p, body) => fetch(B + p, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body }).then(async x => ({ s: x.status, j: await x.json() }));
+const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+(async () => {
+  const srv = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env: Object.assign({}, process.env, { PORT, HOST: '127.0.0.1', PROFILES_DIR: dirs.profiles, DATA_DIR: dirs.data, DUMPS_DIR: dirs.dumps }) });
+  await new Promise(r => setTimeout(r, 900));
+  try {
+    const T = 'fire-reactor-creation-crystal', blank = buildDump({ xp: 0, gold: 0, uid: Buffer.from([1, 2, 3, 4]) });
+    let r = await fetch(`${B}/api/dumps?name=${T}.bin`, { method: 'POST', body: blank }).then(x => x.json()); ok(r.results[0].status === 'stored' && r.results[0].matched, 'blank template dump ingested');
+    const dumpFile = path.join(dirs.dumps, fs.readdirSync(dirs.dumps)[0]), baseHash = sha(fs.readFileSync(dumpFile));
+    r = await J('GET', '/api/crystal-templates'); ok(r.s === 200 && r.j.elements.fire.some(x => x.id === T) && Object.keys(r.j.elements).length === 10, 'templates grouped by 10 elements');
+    await J('POST', '/api/profiles/7/save', { name: 'Scratch A' }); await J('POST', '/api/profiles/8/save', { name: 'Scratch B', confirm: true });
+    await J('POST', '/api/profiles/7/load');
+    r = await J('GET', '/api/profiles/7/crystals'); ok(r.s === 200 && r.j.crystals.length === 0, 'no crystals initially');
+    r = await J('POST', '/api/slots/item', { figureId: T }); ok(r.s === 200, 'blank template loaded on portal');
+    const played = buildDump({ xp: 6000, gold: 321, seq: 2, uid: Buffer.from([1, 2, 3, 4]) });
+    r = await raw(`/api/portal/sync/${T}`, played); ok(r.s === 200 && r.j.saved && r.j.crystal_created && r.j.level === 5 && r.j.gold === 321 && /^Fire Imaginator #1$/.test(r.j.name), 'first sync clones blank -> new crystal (fallback name)');
+    const cid = r.j.crystal_id;
+    ok(sha(fs.readFileSync(dumpFile)) === baseHash, 'master template dump untouched');
+    ok(fs.existsSync(path.join(dirs.profiles, 'slot_07', 'crystals', cid + '.bin')) && sha(fs.readFileSync(path.join(dirs.profiles, 'slot_07', 'crystals', cid + '.bin'))) === sha(played), 'crystal file under slot_07/crystals/');
+    ok(!fs.existsSync(path.join(dirs.profiles, 'slot_07', T + '.bin')), 'no figure-style bin written for the template');
+    r = await J('GET', '/api/slots'); ok(r.j.slots.item.crystalId === cid && r.j.slots.item.name === 'Fire Imaginator #1', 'portal tracking switched to new crystal');
+    const more = buildDump({ xp: 9000, gold: 400, seq: 3, uid: Buffer.from([1, 2, 3, 4]) });
+    r = await raw(`/api/portal/sync/${T}`, more); ok(r.j.saved && !r.j.crystal_created && r.j.crystal_id === cid && r.j.level === 6, 'second sync auto-saves in place');
+    r = await J('GET', '/api/profiles/7/crystals'); ok(r.j.crystals.length === 1 && r.j.crystals[0].level === 6 && r.j.crystals[0].gold === 400, 'list shows 1 crystal, updated stats');
+    r = await J('PATCH', `/api/profiles/7/crystals/${cid}`, { name: 'Ember', favorite: true }); ok(r.s === 200 && r.j.crystal.name === 'Ember' && r.j.crystal.favorite && r.j.crystal.custom_name, 'rename + favorite');
+    r = await J('PATCH', `/api/profiles/7/crystals/${cid}`, { name: '../x' }); ok(r.s === 400, 'bad name rejected');
+    r = await J('PATCH', `/api/profiles/7/crystals/..%2f..`, { name: 'x' }); ok(r.s === 404 || r.s === 400, 'bad crystal id rejected');
+    r = await J('POST', `/api/profiles/7/crystals/${cid}/duplicate`); ok(r.s === 201 && r.j.crystal.id !== cid && r.j.crystal.name === 'Ember (copy)', 'duplicate -> independent copy');
+    const dup = r.j.crystal.id;
+    r = await J('POST', `/api/profiles/7/crystals/${dup}/load`); ok(r.s === 200 && r.j.figure.crystalId === dup, 'load saved crystal onto portal');
+    const served = Buffer.from(await (await fetch(`${B}/api/dumps/${T}`)).arrayBuffer()); ok(sha(served) === sha(more), 'portal serves the saved crystal .bin (not the blank)');
+    r = await raw(`/api/portal/sync/${T}`, buildDump({ xp: 13000, gold: 9, seq: 4, uid: Buffer.from([1, 2, 3, 4]) })); ok(r.j.crystal_id === dup && !r.j.crystal_created, 'writes go to the loaded copy only');
+    r = await J('GET', '/api/profiles/7/crystals'); const orig = r.j.crystals.find(x => x.id === cid); ok(orig.level === 6 && r.j.crystals.length === 2, 'original unchanged by copy writes');
+    r = await J('POST', '/api/profiles/8/load'); ok(r.s === 200, 'switch to profile 8');
+    r = await J('GET', '/api/profiles/8/crystals'); ok(r.j.crystals.length === 0, 'zero carryover in profile 8');
+    r = await J('GET', '/api/slots'); ok(!r.j.slots.item || !r.j.slots.item.crystalId, 'portal no longer bound to profile-7 crystal');
+    r = await J('POST', `/api/profiles/7/crystals/${cid}/load`); ok(r.s === 409, 'cannot load crystal of a non-active profile');
+    r = await J('PATCH', `/api/profiles/8/crystals/${cid}`, { favorite: false }); ok(r.s === 404, 'profile 8 cannot touch profile 7 crystal');
+    r = await raw(`/api/portal/sync/${T}`, played); ok(r.j.crystal_created && /#1$/.test(r.j.name), 'profile 8 sync clones into its own crystal (#1 per profile)');
+    await J('POST', '/api/profiles/7/load');
+    r = await J('PATCH', `/api/profiles/7/crystals/${cid}`, { delete: true }); ok(r.s === 200 && !fs.existsSync(path.join(dirs.profiles, 'slot_07', 'crystals', cid + '.bin')), 'delete removes file');
+    r = await J('GET', '/api/profiles/7/crystals'); ok(r.j.crystals.length === 1, 'one crystal left');
+    r = await raw('/api/portal/sync/spyro', buildDump({ xp: 1000, gold: 1 })); ok(r.j.saved && !r.j.crystal, 'regular figure sync unaffected');
+    ok(parseName(played, 0) === '' && parseName(Buffer.alloc(10), 0) === '', 'parseName: no garbage on synthetic/short input');
+  } finally { srv.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
+  console.log(fails ? `${fails} FAILED` : 'ALL PASS'); process.exit(fails ? 1 : 0);
+})();

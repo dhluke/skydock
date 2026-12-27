@@ -1,0 +1,69 @@
+# SkyDock
+
+A touch-friendly web UI and small Node.js server for a Skylanders-style "Portal of Power" built on a Raspberry Pi Pico W. It manages figure slots, profiles/save slots, favorites and your own NFC dumps and artwork, and talks to the Pico W over plain HTTP on your local network.
+
+> **Bring your own assets (BYO).** SkyDock ships **no** Skylanders artwork, dumps, game data or firmware blobs from any game publisher. You supply your own character art and your own NFC dumps, made from figures you own. See [Responsible use](#responsible-use). "Skylanders", "Portal of Power" and related names are trademarks of their respective owners; SkyDock is an independent hobby project, not affiliated with or endorsed by them.
+
+## Features
+* **Two backends** (Settings): **SkyDock** (this server, live) and **Mock portal** (state kept in the browser, no server needed). The mock backend is always available.
+* **Live heartbeat:** the header badge and Settings → Pico W setup & pairing (step 3) show *SkyDock online* while the Pico W heartbeat is fresh (about 15 s) and *Offline* otherwise.
+* **Non-destructive art overrides:** uploaded art goes to a `data/art/` overlay merged over the immutable base `assets/` (`manifest.json` + `images/`). Base files are never overwritten. Every upload is normalized to a 300 × 300 transparent PNG (fit inside, no crop) with EXIF/metadata stripped, using the optional `sharp` package.
+* **Single and batch art upload:** one figure at a time, or a ZIP (≤ 32 MB, ≤ 150 files). Magic-byte checks (not extensions), pixel-bomb and zip-bomb limits, path-traversal / zip-slip rejection, and a **review queue** for ambiguous filename matches. See [`ART_ASSETS.md`](ART_ASSETS.md).
+* **Dump import:** `.bin .dump .sky .nfc .zip`, 16 KB per dump, size/magic/path checks, bounded zip extraction, server-generated file names.
+* **Profiles, favorites, auto-save:** multiple profiles with save slots, favorites and presets, written atomically.
+* **Opt-in API auth (default OFF):** Settings → Pico W setup & pairing → step 3: Enable + Generate Key, Rotate, Disable, with sync status. The key is pushed to the Pico W before the server locks.
+* **Configurable port:** `PORT` (default 8787, integer 1-65535, invalid values abort startup) and `SKYDOCK_DIRECT_URL`.
+* **Pico W firmware workflow:** flash once, pair from the UI. Plain HTTP only (see [`SECURITY.md`](SECURITY.md) for the trade-off).
+
+## Quick start
+```bash
+cp .env.example .env              # edit; never commit .env
+node server.js                    # Node 18+, no required dependencies
+# open http://127.0.0.1:8787/
+npm install --omit=dev            # optional: sharp, enables art upload
+```
+Docker, Compose-style `.env`, Swarm, firewall rules for a custom `PORT`, and the Pico W clean-flash/pairing steps: [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md). HTTP contract: [`API.md`](API.md).
+
+## Pico W firmware
+The firmware (`skydock-picow.uf2`) and Raspberry Pi's `flash_nuke.uf2` are **not stored in this repository** (no binaries in Git history). They bundle third-party components (Pico SDK, lwIP, TinyUSB, Infineon CYW43 firmware) with their own notice requirements, so they are published only as **GitHub Release assets** together with `SHA256SUMS` and the licence notices:
+
+| File | Latest release | Pinned (replace `vX.Y.Z`) |
+|---|---|---|
+| `skydock-picow.uf2` | `https://github.com/dhluke/skydock/releases/latest/download/skydock-picow.uf2` | `https://github.com/dhluke/skydock/releases/download/vX.Y.Z/skydock-picow.uf2` |
+| `flash_nuke.uf2` | `https://github.com/dhluke/skydock/releases/latest/download/flash_nuke.uf2` | `https://github.com/dhluke/skydock/releases/download/vX.Y.Z/flash_nuke.uf2` |
+| `SHA256SUMS` | `https://github.com/dhluke/skydock/releases/latest/download/SHA256SUMS` | `https://github.com/dhluke/skydock/releases/download/vX.Y.Z/SHA256SUMS` |
+| notices | `https://github.com/dhluke/skydock/releases/latest/download/THIRD_PARTY_NOTICES.md` | same pattern |
+
+(The links work once the first release is published.) Prefer pinned URLs for reproducible setups.
+
+* **`flash_nuke.uf2`** is Raspberry Pi's official flash-erase image (from the `pico-examples` project, see Raspberry Pi's Pico documentation). Use the copy attached to the release or build/download it from Raspberry Pi yourself.
+* **Building the firmware yourself:** use the Pico SDK with the Pico W board selected, e.g. `cmake -DPICO_BOARD=pico_w ..` (a plain `pico` build has no Wi-Fi and will not work). Wi-Fi settings and the API key are never compiled in.
+* **Verify before flashing:**
+```bash
+curl -fLO https://github.com/dhluke/skydock/releases/latest/download/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS      # macOS: shasum -a 256 -c SHA256SUMS
+# Windows PowerShell: Get-FileHash .\skydock-picow.uf2 -Algorithm SHA256
+```
+* **Optional local copy:** for a self-hosted or Docker bundle you may place `skydock-picow.uf2` in `public/` and `flash_nuke.uf2` in `public/downloads/` (git-ignored). Settings then offers them for download and shows their live SHA-256, which you compare with `SHA256SUMS`.
+
+## Run it (macOS, Linux, Windows) and Docker
+SkyDock is a plain Node.js script: `node server.js` works the same on macOS, Linux and Windows (PowerShell: `$env:PORT=8787; node server.js`). There are no `.exe`, SEA or other compiled binaries. For containers, one multi-arch image (`linux/amd64`, `linux/arm64`) built from the included `Dockerfile` runs standalone, with Compose (`compose.yml`) or on Docker Swarm (`swarm/skylander-portal.stack.yml`). State is file-based under `data/`, `dumps/` and `profiles/`; set `PORT` to change the listen port. Details, firewall/VLAN notes and examples: [`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md).
+
+## Tests
+```bash
+for f in server.js art.js auth.js picow.js dumps.js profiles.js presets.js ws.js public/app.js; do node --check $f; done
+for t in auth picow profiles presets crystals port art art-batch; do node test/$t.test.js; done
+python3 -I test/test_configure_picow.py
+```
+Tests spawn scratch servers and never touch your `data/`, `dumps/` or `profiles/`.
+
+## Responsible use
+* Only use dumps from figures you own and art you created or are licensed to use. Do not redistribute copyrighted artwork, dumps, or game data.
+* The helper scripts under `tools/` (`fetch_skylander_assets.py`, `gen-library.js`, `map_assets.js`, `build-figure-meta.py`, `validate-art.js`) only work on files **you** supply locally; none of them downloads content. Do not add scrapers for third-party artwork to this project.
+* SkyDock is meant for a trusted local network. Do not expose it to the internet.
+
+## Credits and sources
+SkyDock's own code is MIT-licensed. It relies on [Node.js](https://nodejs.org) (MIT) and the optional [sharp](https://github.com/lovell/sharp) / libvips image library (Apache-2.0 / LGPL-3.0-or-later). The Pico W firmware builds on the [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) (BSD-3-Clause), [lwIP](https://savannah.nongnu.org/projects/lwip/) (BSD-3-Clause), [TinyUSB](https://github.com/hathach/tinyusb) (MIT) and Infineon's CYW43 Wi-Fi firmware (Infineon Permissive Binary License); `flash_nuke.uf2` comes from Raspberry Pi's `pico-examples`. The NFC dump format follows publicly documented community research, implemented independently. Full notices: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+## Documents
+[`CONFIGURATION_AND_RUN.md`](CONFIGURATION_AND_RUN.md) · [`ART_ASSETS.md`](ART_ASSETS.md) · [`ASSETS_GUIDE.md`](ASSETS_GUIDE.md) · [`API.md`](API.md) · [`SECURITY.md`](SECURITY.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) · [`LICENSE`](LICENSE)

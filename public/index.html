@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a1330">
+<title>SkyDock</title>
+<link rel="stylesheet" href="style.css?v=2">
+</head><body>
+<header class="top">
+  <h1 class="logo"><svg class="crystal" viewBox="0 0 40 48" aria-hidden="true"><defs><linearGradient id="cg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2c8ff"/><stop offset=".5" stop-color="#9a58ff"/><stop offset="1" stop-color="#3a1478"/></linearGradient></defs><path d="M20 2l14 14-14 30L6 16z" fill="url(#cg)" stroke="#e0b44c" stroke-width="1.5"/><path d="M6 16h28M20 2l-5 14 5 30 5-30z" fill="none" stroke="#fff8" stroke-width=".8"/></svg><span>SkyDock</span></h1>
+  <span id="modeBadge" class="badge"></span>
+  <div class="pillbox"><button id="profPill" class="pill" type="button" aria-label="Open profiles and save slots"><span class="pdot"></span><span id="profPillTxt">Profiles</span></button><button id="autoPill" class="autopill" type="button" aria-pressed="false" hidden></button></div>
+  <nav>
+    <button id="btnProf" class="btn">💾 Profiles</button>
+    <button id="btnPre" class="btn">👥 Presets</button>
+    <button id="btnMixer" class="btn">⚔ Swap Mixer</button>
+    <button id="btnColl" class="btn">📜 Collection</button>
+    <button id="btnSet" class="btn">⚙ Settings</button>
+  </nav>
+</header>
+<section class="dock" aria-label="Active Portal">
+  <div id="slots" class="slots"></div>
+  <button id="btnClear" class="btn danger clear">Clear Portal</button>
+</section>
+<main>
+  <div class="tabs" role="tablist" aria-label="Portal views"><button id="tabFig" class="tab" role="tab" aria-selected="true" type="button">Figures</button><button id="tabCry" class="tab" role="tab" aria-selected="false" type="button">💎 Creation Crystals</button></div>
+  <div id="figView">
+  <div class="tools">
+    <input id="q" type="search" placeholder="Search figures…" autocomplete="off" aria-label="Search">
+    <div id="chipsEl" class="chips" aria-label="Element"></div>
+    <label class="gamesel">Game <select id="gameSel" aria-label="Active game"></select></label>
+    <div id="chipsCat" class="chips" aria-label="Category"></div>
+    <div id="chipsZone" class="chips" aria-label="Swap Force zone and Trap Masters"></div>
+  </div>
+  <div id="grid" class="grid"></div>
+  </div>
+  <section id="cryView" hidden aria-label="Creation Crystals"></section>
+</main>
+<div id="toast" role="status"></div>
+<div id="sheetBg" hidden><div id="sheet" role="dialog" aria-modal="true"><button id="sheetX" class="btn x" aria-label="Close">✕</button><div id="sheetBody"></div></div></div>
+<script src="app.js?v=qol"></script>
+<script src="profiles.js?v=2"></script>
+<script src="crystals.js?v=2"></script>
+<script src="presets.js?v=qol"></script>
+</body></html>
