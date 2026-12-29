@@ -36,5 +36,5 @@
 * Configurable `PORT` (1-65535, default 8787) and `SKYDOCK_DIRECT_URL`; Docker and Swarm examples.
 
 Reference firmware build SHA-256 (published as GitHub Release assets with their licence notices, not stored in the repository):
-* `skydock-picow.uf2`: `d1d23479cbc951eafaa0a981dbdbe24b6d53244fc31d5c53fa1e64ff93c534d3`
+* `skydock-picow.uf2`: `011d6b3458c8f9bd2c18b90d9ad7c1d9d2f53ce9006bdcbcc6eac0818d847c13`
 * `flash_nuke.uf2`: `f3c3b6a62d2d7e944f336bc2ec73393f00adfbb56b6fa7440ba7ee3d5ad5b49d`

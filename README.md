@@ -168,6 +168,8 @@ Tap a card to auto-assign it to the right slot, or replace a specific one.
 
 The 3-step Pico W setup (clean flash, Wi-Fi, live status and API auth), the live heartbeat badge, and the opt-in API key.
 
+![Settings -> Diagnostics log](docs/diagnostics-log.png)
+
 ### Non-destructive art overrides and batch import
 The same Settings page shows **Art & dump status**, **Upload Character Art** (single image or ZIP batch with a review queue) and **Import / Upload Dumps**. Uploads land in a `data/art/` overlay; the base `assets/` are never modified. See [`ART_ASSETS.md`](ART_ASSETS.md).
 
