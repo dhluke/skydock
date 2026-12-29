@@ -214,3 +214,8 @@ main{padding:.8rem 1rem 3rem}
 .slot .nm{white-space:normal;overflow:visible;text-overflow:clip}
 .slot .nm .nm1{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;line-height:1.15}
 .slot .nm .nm2{display:block;white-space:nowrap;font-size:.85em;opacity:.85;margin-top:.1rem}
+
+/* ref Traps tab + dock villain line */
+#trapView[hidden]{display:none}
+.nm2.vil{color:var(--mut)}.nm2.vil.on{color:#ff9bd0;font-weight:700}
+.tr-vil{font-size:.95rem;color:var(--mut)}.tr-vil.on{color:#ff9bd0;font-weight:700}.tr-note{font-size:.72rem;color:var(--mut)}

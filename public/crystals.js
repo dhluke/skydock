@@ -6,13 +6,14 @@ const cap = s => s[0].toUpperCase() + s.slice(1);
 const portalCrystal = id => !!slots && Object.values(slots).some(s => s && s.crystalId === id);   // ref: a crystal sits in Player 1/2 (any slot)
 const freePlayerSlot = () => !slots.p1 ? 'p1' : !slots.p2 ? 'p2' : null;
 
+const TABS = [['tabFig', 'fig', 'figView'], ['tabCry', 'cry', 'cryView'], ['tabTrp', 'trp', 'trapView']];     // ref: Traps tab (public/traps.js)
 function setTab(t) {
-  CR.tab = t === 'cry' ? 'cry' : 'fig'; LS.set('portal.tab', CR.tab);
-  $('figView').hidden = CR.tab !== 'fig'; $('cryView').hidden = CR.tab !== 'cry';
-  for (const [id, k] of [['tabFig', 'fig'], ['tabCry', 'cry']]) $(id).setAttribute('aria-selected', String(CR.tab === k));
+  CR.tab = TABS.some(x => x[1] === t) ? t : 'fig'; LS.set('portal.tab', CR.tab);
+  for (const [bid, k, vid] of TABS) { $(vid).hidden = CR.tab !== k; $(bid).setAttribute('aria-selected', String(CR.tab === k)); }
   if (CR.tab === 'cry') crystalsRefresh();
+  if (CR.tab === 'trp' && window.trapsRefresh) trapsRefresh();
 }
-$('tabFig').onclick = () => setTab('fig'); $('tabCry').onclick = () => setTab('cry');
+for (const [bid, k] of TABS) $(bid).onclick = () => setTab(k);
 
 async function crystalsRefresh() {
   if (CR.tab !== 'cry' && CR.loaded) return;

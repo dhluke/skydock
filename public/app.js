@@ -121,7 +121,9 @@ function renderDock(){
     box.append(h('div', { class:'slot' + (s ? ' full' : ''), 'data-slot':k, 'data-el':el },
       h('div', { class:'lbl' }, SLOTS[k][0]),
       s ? h('div', { class:'medwrap', title:'Tap to unload', on:{ click:() => act(() => api().clearSlot(k), SLOTS[k][0] + ' unloaded') } }, med) : h('div', { class:'medwrap', role:'button', tabindex:'0', on:{ click:emptyTap, keydown:e => { if (e.key === 'Enter') emptyTap(); } } }, med),
-      s ? [ h('div', { class:'nm', title:`${s.name} • Lv ${s.level}${s.gold ? ' • ' + s.gold + ' gold' : ''}` }, h('span', { class:'nm1' }, s.name), h('span', { class:'nm2' }, `Lv ${s.level}${s.gold ? ' • ' + s.gold + ' gold' : ''}`)), h('div', { class:'bar' }, h('i', { style:`width:${Math.min(100, s.level * 5)}%` })),
+      s && k === 'trap' && s.trap_state ? [ h('div', { class:'nm', title:`${s.name} • ${s.villain ? 'Trapped: ' + s.villain.name : 'No villain trapped'}` }, h('span', { class:'nm1' }, s.name), h('span', { class:'nm2 vil' + (s.villain ? ' on' : '') }, s.villain ? 'Trapped: ' + s.villain.name : 'Empty trap')),   // ref: villain decoded from the trap dump (textContent only)
+            h('button', { class:'btn mini', on:{ click:() => act(() => api().clearSlot(k), SLOTS[k][0] + ' unloaded') } }, 'Unload') ]
+      : s ? [ h('div', { class:'nm', title:`${s.name} • Lv ${s.level}${s.gold ? ' • ' + s.gold + ' gold' : ''}` }, h('span', { class:'nm1' }, s.name), h('span', { class:'nm2' }, `Lv ${s.level}${s.gold ? ' • ' + s.gold + ' gold' : ''}`)), h('div', { class:'bar' }, h('i', { style:`width:${Math.min(100, s.level * 5)}%` })),
             h('button', { class:'btn mini', on:{ click:() => act(() => api().clearSlot(k), SLOTS[k][0] + ' unloaded') } }, 'Unload') ]
         : [ h('div', { class:'empty' }, 'Empty (Tap to place)'), h('div', { class:'bar' }, h('i')) ]));
   }

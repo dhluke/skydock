@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+* **TRAPS tab** (same pattern as Creation Crystals): saved trap records per profile, blank-trap templates, no duplicate records on auto-save.
+* The villain trapped in a trap crystal is decoded from the real dump and shown on the trap card, the template and the TRAP portal slot (including evolved variants).
+* Trap write-back guard: torn (header or data CRC), stale (sequence going backwards), lost-backup-area and foreign-tag writes are refused instead of overwriting a saved trap.
 * Portal slot labels use two lines (name, then always-visible `Lv X • Y gold`) so long names no longer hide level/gold.
 * Creation Crystals load into Player 1/2 (they are playable characters in Imaginators), never the passive Magic Item slot; loading with both player slots full needs an explicit replace.
 * Saved Imaginators: repeated saves update the existing record (portal binding now works in any slot, and a lost binding reuses the same-name record) instead of creating duplicates.

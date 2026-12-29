@@ -30,7 +30,7 @@
   <button id="btnClear" class="btn danger clear">Clear Portal</button>
 </section>
 <main>
-  <div class="tabs" role="tablist" aria-label="Portal views"><button id="tabFig" class="tab" role="tab" aria-selected="true" type="button">Figures</button><button id="tabCry" class="tab" role="tab" aria-selected="false" type="button">💎 Creation Crystals</button></div>
+  <div class="tabs" role="tablist" aria-label="Portal views"><button id="tabFig" class="tab" role="tab" aria-selected="true" type="button">Figures</button><button id="tabCry" class="tab" role="tab" aria-selected="false" type="button">💎 Creation Crystals</button><button id="tabTrp" class="tab" role="tab" aria-selected="false" type="button">🪤 Traps</button></div>
   <div id="figView">
   <div class="tools">
     <div class="frow">
@@ -50,12 +50,14 @@
   <div id="grid" class="grid"></div>
   </div>
   <section id="cryView" hidden aria-label="Creation Crystals"></section>
+  <section id="trapView" hidden aria-label="Traps"></section>
 </main>
 <div id="toast" role="status"></div>
 <div id="sheetBg" hidden><div id="sheet" role="dialog" aria-modal="true"><button id="sheetX" class="btn x" aria-label="Close">✕</button><div id="sheetBody"></div></div></div>
 <script src="app.js?v=340"></script>
 <script src="pwa.js"></script>
 <script src="profiles.js?v=2"></script>
-<script src="crystals.js?v=2"></script>
+<script src="crystals.js?v=3"></script>
+<script src="traps.js?v=1"></script>
 <script src="presets.js?v=qol"></script>
 </body></html>

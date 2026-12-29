@@ -26,7 +26,7 @@ async function profRefresh(quiet) {
   catch (e) { if (!quiet) toast(e.message, true); }
   renderPill(); if (profOpen) renderProfiles();
 }
-async function profReload() { await profRefresh(true); if (typeof loadLibrary === 'function') { await loadLibrary(); await refreshSlots(); } if (window.crystalsRefresh) crystalsRefresh(); }
+async function profReload() { await profRefresh(true); if (typeof loadLibrary === 'function') { await loadLibrary(); await refreshSlots(); } if (window.crystalsRefresh) crystalsRefresh(); if (window.trapsRefresh) trapsRefresh(); }
 
 function renderPill() {
   const a = activeSlot(), pill = $('profPill'), ap = $('autoPill');
@@ -108,8 +108,8 @@ function liveFigure(ev) {
   const s = PROF.slots.find(y => y.slot_number === ev.slot); if (s) { s.updated_at = ev.updated_at; s.figure_count = Object.values(PROF.overlay.figures).filter(e => e.has_modified_dump).length; }
   if (profOpen) renderProfiles();
 }
-function onEvent(ev) { if (!ev || !ev.type) return; if (ev.type.startsWith('crystal.')) { if (window.crystalEvent) crystalEvent(ev); return; }
-  if (ev.type === 'slots') { if (typeof refreshSlots === 'function') Promise.resolve(refreshSlots()).then(() => window.crystalsRender && crystalsRender()); return; } if (ev.type === 'figure.update') liveFigure(ev); else profReload(); }
+function onEvent(ev) { if (!ev || !ev.type) return; if (ev.type.startsWith('crystal.')) { if (window.crystalEvent) crystalEvent(ev); return; } if (ev.type.startsWith('trap.')) { if (window.trapEvent) trapEvent(ev); return; }
+  if (ev.type === 'slots') { if (typeof refreshSlots === 'function') Promise.resolve(refreshSlots()).then(() => { if (window.crystalsRender) crystalsRender(); if (window.trapsRender) trapsRender(); }); return; } if (ev.type === 'figure.update') liveFigure(ev); else profReload(); }
 let ws, wsTry = 0;
 function connectWs() {
   try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'); } catch { return; }

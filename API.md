@@ -85,6 +85,15 @@ Blank `*-creation-crystal` dumps are templates: a `POST /api/portal/sync/:templa
 - `PATCH /api/profiles/:slot/crystals/:id` body `{name?|null, favorite?, delete?:true}` (`DELETE` verb also works)
 - `POST /api/profiles/:slot/crystals/:id/load` (active profile only) / `.../duplicate`
 - WS: `crystal.created|update|changed|deleted` `{slot, crystal|crystal_id, rev}`; `slots` carries `crystalId`.
+
+### Trap Team traps (TRAPS tab)
+A trap crystal (`category: trap`) on the TRAP slot is decoded for the villain it holds: the newest valid save area's first data block starts with the villain id (u16le, 0 = empty); ids 1..46 map to a static name table. A factory-fresh trap (noise in both save areas) reports `trap_state: "fresh"` and no villain.
+`POST /api/portal/sync/:trapId` while a trap template is on the TRAP slot (no saved trap bound) CLONES it to `profiles/slot_NN/traps/<uuid>.bin`; later writes update that record in place (a lost binding re-uses the record with the same template, tag UID and villain, so auto-save never duplicates). Master dumps are never written.
+Write guard: a trap write is refused with `200 {saved:false, reason}` (the firmware drops its dirty flag and keeps its own image) when blocks 0-1 differ from the stored trap, when no valid save area would remain (torn write), or when the save-area sequence goes backwards.
+- `GET /api/trap-templates` -> `{elements:{life:[{id,name,villain:{id,name}|null,trap_state}],...}}` (only traps with a dump)
+- `GET /api/profiles/:slot/traps` -> `{slot,is_active,traps:[{id,template_id,element,name,custom_name,favorite,villain_id,villain,trap_state,created_at,updated_at,last_played_at}]}`
+- `PATCH /api/profiles/:slot/traps/:id` body `{name?|null, favorite?, delete?:true}` (`DELETE` verb also works); `POST .../:id/load` (active profile only) / `.../duplicate`
+- `/api/slots` trap entry carries `trapId`, `villain:{id,name}|null`, `trap_state`. WS: `trap.created|update|changed|deleted` `{slot, trap|trap_id, rev}`; capability `traps`.
 - Name: custom > nickname parsed from the dump (best-effort, UNVERIFIED offsets: blocks 0x0A+0x0C / 0x26+0x28 UTF-16LE) > `<Element> Imaginator #N` (per profile+element).
 
 ## Team presets, per profile

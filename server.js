@@ -43,6 +43,7 @@ const sameOrigin = req => auth.originTrusted(req);   // CSRF guard: browsers sen
 const hub = require('./ws')({ allowOrigin: req => auth.originTrusted(req) });
 const picow = require('./picow')({ auth, onChange: v => hub.broadcast({ type: 'picow', picow: v }) });   // picow-dynamic: live Pico W status + key-push state machine
 const profiles = require('./profiles')({ dir: PROFILES, exists: id => !!find(id), onChange: ev => hub.broadcast(ev) });
+const { parseTrap } = require('./profiles');   // ref: pure decoder (module export, not part of the per-instance API)
 const presets = require('./presets')({ profiles, atomicWrite: require('./profiles').atomicWrite, slotKeys: Object.keys(SLOTS), find: id => find(id), hasDump: f => hasDump(f), slotAccepts: (k, f) => slotAccepts(k, f) });   // ref
 const find = id => ID_RE.test(String(id)) && !(String(id) in Object.prototype) ? ((Object.hasOwn(state.copies, id) ? state.copies[id] : null) || library.find(f => f.id === id)) : null;   // SecOps F-4: ids like 'constructor' must never hit inherited properties
 // Reconcile (bindump): a figure with no verified master dump is a catalog placeholder and must never be served/loaded.
@@ -68,12 +69,28 @@ function crystalSlotOf(figureId) {
   const ks = Object.keys(state.slots).filter(k => state.slots[k] && state.slots[k].figureId === figureId);
   return ks.find(k => state.slots[k].crystalId) || ks[0] || null;
 }
+// ref: bytes the portal serves for a figure right now (saved Imaginator/trap > active profile copy > master) + where they came from
+function servedDump(figureId) {
+  const ck = crystalSlotOf(figureId), it = ck ? state.slots[ck] : null, cd = it && it.crystalId ? profiles.crystalDump(it.crystalId) : null;   // saved Imaginator on the portal wins
+  const td = !cd && state.slots.trap && state.slots.trap.figureId === figureId && state.slots.trap.trapId ? profiles.trapDump(state.slots.trap.trapId) : null;   // ref: saved trap in the TRAP slot
+  const ov = cd || td || profiles.activeDump(figureId); const d = ov ? null : dumps.lookup(figureId);
+  const file = ov || (d && d.file); if (!file) return null;
+  return { file, source: cd ? 'crystal' : td ? 'trap' : ov ? 'profile' : 'master' };
+}
+const isTrapFig = fig => !!fig && fig.category === 'trap';
+function trapInfo(figureId) {              // ref: who is trapped in what the portal serves for this trap (decoded from the real dump; names come from a static table)
+  try { const sd = servedDump(figureId); if (!sd) return null; const t = parseTrap(fs.readFileSync(sd.file));
+    return { villain_id: t.villain_id, villain: t.villain, state: t.state, source: sd.source }; } catch { return null; }
+}
 function slotView(slot) {
   const s = state.slots[slot]; if (!s) return null;
   const top = view(find(s.figureId)); if (!top) return null;
   const bottom = s.bottomId ? view(find(s.bottomId)) : null;
+  const tr = s.trapId && slot === 'trap' ? profiles.trapView(s.trapId) : null, trv = slot === 'trap' && isTrapFig(top) ? trapInfo(s.figureId) : null;
   const cr = s.crystalId ? profiles.crystalView(s.crystalId) : null;     // ref: a saved Imaginator is on the portal
   if (cr) return { figureId: s.figureId, bottomId: null, crystalId: cr.id, name: cr.name, element: cr.element, category: top.category, level: cr.level ?? top.level, gold: cr.gold ?? top.gold };
+  if (trv) return { figureId: s.figureId, bottomId: null, trapId: tr ? tr.id : null, name: tr ? tr.name : top.name, element: top.element, category: top.category, level: top.level, gold: top.gold,
+    villain: trv.villain ? { id: trv.villain_id, name: trv.villain } : null, trap_state: trv.state };
   return { figureId: s.figureId, bottomId: s.bottomId || null,
     name: bottom ? `${top.name} / ${bottom.name}` : top.name, element: top.element, category: top.category, level: top.level, gold: top.gold };
 }
@@ -100,6 +117,8 @@ const fail = (code, msg) => Object.assign(new Error(msg), { code });
 
 // ref: after any profile switch/clear, a portal-bound crystalId that is not in the now-active profile is dropped (the blank template stays; next write clones into the new profile)
 function tidyCrystal() { let ch = false; for (const it of Object.values(state.slots)) if (it && it.crystalId && !profiles.crystalExists(it.crystalId)) { delete it.crystalId; ch = true; } if (ch) { save(); hub.broadcast({ type: 'slots', slots: slotsView() }); } }
+
+function tidyTrap() { let ch = false; for (const it of Object.values(state.slots)) if (it && it.trapId && !profiles.trapExists(it.trapId)) { delete it.trapId; ch = true; } if (ch) { save(); hub.broadcast({ type: 'slots', slots: slotsView() }); } }
 
 // ---- ref Settings (auth status, front-end URL, art/dump status). Raw keys are returned once, only by enable/rotate.
 const settingsFile = path.join(DATA, 'settings.json');
@@ -161,7 +180,7 @@ async function settingsApi(req, res, url) {
 async function api(req, res, url) {
   const m = req.method, p = url.pathname;
   if (m === 'OPTIONS') { res.writeHead(auth.enabled() && !auth.originTrusted(req) ? 403 : 204, auth.corsHeaders(req)); return res.end(); }
-  if (m === 'GET' && p === '/api/health') return send(res, 200, { ok: true, mode: 'mock-server', version: 1, capabilities: ['slots', 'library', 'swapforce', 'copies', 'dumps', 'profiles', 'ws', 'crystals', 'auth', 'presets'], auth_required: auth.enabled() });
+  if (m === 'GET' && p === '/api/health') return send(res, 200, { ok: true, mode: 'mock-server', version: 1, capabilities: ['slots', 'library', 'swapforce', 'copies', 'dumps', 'profiles', 'ws', 'crystals', 'traps', 'auth', 'presets'], auth_required: auth.enabled() });
   // ---- ref auth gate: everything under /api/ except health + the login endpoints needs a key (or the session cookie) once a key is configured
   if (auth.enabled() && !auth.originTrusted(req)) throw fail(403, 'untrusted origin refused');
   if (m === 'POST' && p === '/api/picow/ack') {                  // authenticated by the NEW key (set) or by the claim IP (clear), not by the gate: see picow.js
@@ -221,8 +240,12 @@ async function api(req, res, url) {
         buf = Buffer.from(d, 'base64');
       } else buf = await readRaw(req, 1025);
       const ck = crystalSlotOf(pm[1]), it = ck ? state.slots[ck] : null, onPortal = !!it;
-      const out = profiles.sync(pm[1], buf, { crystalId: onPortal ? it.crystalId : null });
+      const sf = find(pm[1]), isT = isTrapFig(sf), ts = isT ? state.slots.trap : null;
+      let base = null; if (isT) { try { const sd = servedDump(pm[1]); base = sd ? fs.readFileSync(sd.file) : null; } catch {} }     // ref: what the portal is serving now, for the write guard
+      const out = profiles.sync(pm[1], buf, { crystalId: onPortal ? it.crystalId : null, trap: isT, trapId: ts && ts.figureId === pm[1] ? ts.trapId : null, base, name: sf && sf.name, element: sf && sf.element });
       if (out.crystal && onPortal && it.crystalId !== out.crystal_id) { it.crystalId = out.crystal_id; save(); hub.broadcast({ type: 'slots', slots: slotsView() }); }   // first write cloned the blank: portal now tracks the new crystal
+      if (out.trap && out.trap_id && ts && ts.figureId === pm[1] && ts.trapId !== out.trap_id) { ts.trapId = out.trap_id; save(); hub.broadcast({ type: 'slots', slots: slotsView() }); }   // ref: first write cloned the template: TRAP slot now tracks the saved trap
+      else if (out.trap && out.saved) hub.broadcast({ type: 'slots', slots: slotsView() });                // villain may have changed
       return send(res, 200, out);
     }
     // ref team presets (per profile). Same-origin/no-Origin only like the rest of /api/profiles; strict schema in presets.js.
@@ -239,6 +262,29 @@ async function api(req, res, url) {
         return send(res, 200, { loaded: pid, name: r.preset.name, skipped: r.skipped, slots: slotsView() });
       }
       if (!load && m === 'DELETE') return send(res, 200, presets.remove(slot, pid));
+      throw fail(405, 'method not allowed');
+    }
+    // ref Trap Team traps (per profile; same pattern as Creation Crystals). Master trap dumps are only ever read.
+    if ((pm = p.match(/^\/api\/profiles\/([^/]+)\/traps(?:\/([^/]+)(?:\/(load|duplicate))?)?$/))) {
+      const [, slot, tid, op] = pm;
+      const unbind = id => { const t = state.slots.trap; if (t && t.trapId === id) { delete state.slots.trap; save(); hub.broadcast({ type: 'slots', slots: slotsView() }); } };
+      if (!tid) { if (m === 'GET') return send(res, 200, profiles.traps(slot)); throw fail(405, 'method not allowed'); }
+      if (!op && m === 'PATCH') {
+        const b = await readBody(req);
+        if (b.delete === true) { const r = profiles.trapDelete(slot, tid); unbind(tid); return send(res, 200, r); }
+        return send(res, 200, { trap: profiles.trapPatch(slot, tid, b) });
+      }
+      if (!op && m === 'DELETE') { const r = profiles.trapDelete(slot, tid); unbind(tid); return send(res, 200, r); }
+      if (op === 'duplicate' && m === 'POST') return send(res, 201, { trap: profiles.trapDuplicate(slot, tid) });
+      if (op === 'load' && m === 'POST') {
+        const L = profiles.traps(slot), c = L.traps.find(x => x.id === tid); if (!c) throw fail(404, 'unknown trap');
+        if (!L.is_active) throw fail(409, 'profile is not active: load it first');
+        const fig = find(c.template_id); if (!fig || !isTrapFig(fig)) throw fail(404, 'unknown trap template');
+        if (!hasDump(fig)) throw fail(409, `placeholder: no verified dump for '${fig.name}'`);
+        const v = profiles.trapTouch(slot, tid);
+        state.slots.trap = { figureId: fig.id, trapId: tid }; save(); hub.broadcast({ type: 'slots', slots: slotsView() });
+        return send(res, 200, { slot: 'trap', trap: v, figure: slotView('trap') });
+      }
       throw fail(405, 'method not allowed');
     }
     // ref Creation Crystals (per profile). Master template dumps are only ever read.
@@ -271,15 +317,15 @@ async function api(req, res, url) {
     if ((pm = p.match(/^\/api\/profiles\/([^/]+)(?:\/(save|load|reset))?$/))) {
       const [, slot, op] = pm;
       if (m === 'GET' && !op) return send(res, 200, profiles.get(slot));
-      if (m === 'POST' && op === 'save') { const b = await readBody(req); const r = profiles.save(slot, b, state.slots); tidyCrystal(); return send(res, 200, r); }
+      if (m === 'POST' && op === 'save') { const b = await readBody(req); const r = profiles.save(slot, b, state.slots); tidyCrystal(); tidyTrap(); return send(res, 200, r); }
       if (m === 'POST' && op === 'load') {
         const r = profiles.load(slot);
         if (r.portal) { const ns = {}; for (const [k, e] of Object.entries(r.portal)) if (Object.hasOwn(SLOTS, k) && e && find(e.figureId) && (!e.bottomId || find(e.bottomId))) ns[k] = e; state.slots = ns; save(); hub.broadcast({ type: 'slots', slots: slotsView() }); }
-        tidyCrystal(); return send(res, 200, Object.assign(r, { slots: slotsView() }));
+        tidyCrystal(); tidyTrap(); return send(res, 200, Object.assign(r, { slots: slotsView() }));
       }
       if (m === 'PATCH' && !op) return send(res, 200, profiles.patch(slot, await readBody(req)));
-      if (m === 'DELETE' && !op) { const r = profiles.clear(slot); tidyCrystal(); return send(res, 200, r); }
-      if (m === 'POST' && op === 'reset') { const r = profiles.reset(slot); tidyCrystal(); return send(res, 200, r); }
+      if (m === 'DELETE' && !op) { const r = profiles.clear(slot); tidyCrystal(); tidyTrap(); return send(res, 200, r); }
+      if (m === 'POST' && op === 'reset') { const r = profiles.reset(slot); tidyCrystal(); tidyTrap(); return send(res, 200, r); }
     }
     throw fail(404, 'not found');
   }
@@ -315,10 +361,15 @@ async function api(req, res, url) {
     const body = await readRaw(req, dumps.MAX_ZIP); return send(res, 200, Object.assign(dumps.ingest(name, body), { counts: dumps.counts() }));
   }
   let dm; if (m === 'GET' && (dm = p.match(/^\/api\/dumps\/([a-z0-9_-]{1,64})$/))) {
-    const ck = crystalSlotOf(dm[1]), it = ck ? state.slots[ck] : null, cd = it && it.crystalId ? profiles.crystalDump(it.crystalId) : null;   // saved Imaginator on the portal wins
-    const ov = cd || profiles.activeDump(dm[1]); const d = ov ? null : dumps.lookup(dm[1]); if (!ov && !d) throw fail(404, 'unknown dump');
-    const buf = fs.readFileSync(ov || d.file);        // active profile's modified dump wins; master dump is never written
-    res.writeHead(200, Object.assign({ 'X-Dump-Source': cd ? 'crystal' : ov ? 'profile' : 'master', 'Content-Type': 'application/octet-stream', 'Content-Length': buf.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }, auth.corsHeaders(req))); return res.end(buf);
+    const sd = servedDump(dm[1]); if (!sd) throw fail(404, 'unknown dump');
+    const buf = fs.readFileSync(sd.file);        // saved crystal/trap or active profile's modified dump wins; master dump is never written
+    res.writeHead(200, Object.assign({ 'X-Dump-Source': sd.source, 'Content-Type': 'application/octet-stream', 'Content-Length': buf.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }, auth.corsHeaders(req))); return res.end(buf);
+  }
+  if (m === 'GET' && p === '/api/trap-templates') {             // ref: trap crystals we have dumps for, grouped by element, with what the master dump currently holds
+    const out = {}; for (const e of profiles.ELEMENTS) out[e] = [];
+    for (const f of library) { if (!isTrapFig(f) || !hasDump(f) || !Object.hasOwn(out, f.element)) continue; const sd = dumps.lookup(f.id); let t = null; try { t = sd && parseTrap(fs.readFileSync(sd.file)); } catch {}
+      out[f.element].push({ id: f.id, name: f.name, villain: t && t.villain ? { id: t.villain_id, name: t.villain } : null, trap_state: t ? t.state : 'invalid' }); }
+    return send(res, 200, { elements: out });
   }
   if (m === 'GET' && p === '/api/crystal-templates') {          // ref: blank Creation Crystals we have dumps for, grouped by element
     const out = {}; for (const e of profiles.ELEMENTS) out[e] = [];
