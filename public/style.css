@@ -219,3 +219,6 @@ main{padding:.8rem 1rem 3rem}
 #trapView[hidden]{display:none}
 .nm2.vil{color:var(--mut)}.nm2.vil.on{color:#ff9bd0;font-weight:700}
 .tr-vil{font-size:.95rem;color:var(--mut)}.tr-vil.on{color:#ff9bd0;font-weight:700}.tr-note{font-size:.72rem;color:var(--mut)}
+
+.logbox{max-height:40vh;overflow:auto;margin:.5rem 0;padding:.5rem;background:#0a1128;border:1px solid #4a5a80;border-radius:8px;font:12px/1.35 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;user-select:text}
+.btn.mini[aria-pressed=true]{outline:2px solid var(--gold3)}

@@ -41,6 +41,7 @@ const dumps = require('./dumps')({ dataDir: DATA, dumpDir: DUMPS, manifest, libr
 const auth = require('./auth')({ dataDir: DATA });          // ref: optional API-key auth + origin policy
 const sameOrigin = req => auth.originTrusted(req);   // CSRF guard: browsers send Origin, the Pico does not; extra origins only via ALLOWED_ORIGINS
 const hub = require('./ws')({ allowOrigin: req => auth.originTrusted(req) });
+const logStore = require('./reqlog').createLogStore(), reqlog = require('./reqlog').createReqLog({ store: logStore });   // observability: request log + Pico W event buffer
 const picow = require('./picow')({ auth, onChange: v => hub.broadcast({ type: 'picow', picow: v }) });   // picow-dynamic: live Pico W status + key-push state machine
 const profiles = require('./profiles')({ dir: PROFILES, exists: id => !!find(id), onChange: ev => hub.broadcast(ev) });
 const { parseTrap } = require('./profiles');   // ref: pure decoder (module export, not part of the per-instance API)
@@ -217,7 +218,13 @@ async function api(req, res, url) {
       throw Object.assign(fail(401, req.headers.authorization || req.headers['x-api-key'] ? 'invalid API key' : 'API key required'), { headers: { 'WWW-Authenticate': 'Bearer realm="skydock"' } });
     }
   }
-  if (how === 'device' && !((m === 'GET' || m === 'HEAD') && !p.startsWith('/api/settings') && !p.startsWith('/api/picow/') || (m === 'POST' && p.startsWith('/api/portal/sync/')))) throw fail(403, 'device token is not permitted on this endpoint');   // v1.0.1: the Pico's credential reads state and syncs figures only
+  if (how === 'device' && !((m === 'GET' || m === 'HEAD') && !p.startsWith('/api/settings') && !p.startsWith('/api/picow/') || (m === 'POST' && (p.startsWith('/api/portal/sync/') || p === '/api/picow/log')))) throw fail(403, 'device token is not permitted on this endpoint');   // v1.0.1: the Pico's credential reads state and syncs figures only
+  if (m === 'POST' && p === '/api/picow/log') {                 // observability: the Pico's recent events (capped, sanitised); never contains keys
+    if (!sameOrigin(req)) throw fail(403, 'cross-origin request refused');
+    const raw = await readRaw(req, 2048); return send(res, 200, { ok: true, lines: logStore.ingestPico(raw.toString('latin1')) });
+  }
+  if (m === 'GET' && p === '/api/picow/logs') { if (!sameOrigin(req)) throw fail(403, 'cross-origin request refused'); return send(res, 200, logStore.view({ since: +url.searchParams.get('since') || 0, n: +url.searchParams.get('n') || 200 })); }
+  if (m === 'POST' && p === '/api/picow/logs/clear') { if (!sameOrigin(req)) throw fail(403, 'cross-origin request refused'); await readBody(req).catch(() => ({})); return send(res, 200, logStore.clear()); }
   if (m === 'GET' && (p === '/api/picow/status' || p === '/api/picow/files') && !sameOrigin(req)) throw fail(403, 'cross-origin request refused');
   if (m === 'GET' && p === '/api/picow/status') return send(res, 200, picow.view());
   if (m === 'GET' && p === '/api/picow/files') {                 // firmware downloads with live SHA-256 (computed from the files actually served)
@@ -246,6 +253,7 @@ async function api(req, res, url) {
       if (out.crystal && onPortal && it.crystalId !== out.crystal_id) { it.crystalId = out.crystal_id; save(); hub.broadcast({ type: 'slots', slots: slotsView() }); }   // first write cloned the blank: portal now tracks the new crystal
       if (out.trap && out.trap_id && ts && ts.figureId === pm[1] && ts.trapId !== out.trap_id) { ts.trapId = out.trap_id; save(); hub.broadcast({ type: 'slots', slots: slotsView() }); }   // ref: first write cloned the template: TRAP slot now tracks the saved trap
       else if (out.trap && out.saved) hub.broadcast({ type: 'slots', slots: slotsView() });                // villain may have changed
+      res.skyNote = 'saved=' + !!out.saved + (out.unchanged ? ' unchanged' : '') + (out.reason ? ' reason=' + out.reason : '') + (out.trap ? ' trap' : '');
       return send(res, 200, out);
     }
     // ref team presets (per profile). Same-origin/no-Origin only like the rest of /api/profiles; strict schema in presets.js.
@@ -460,8 +468,9 @@ function serveStatic(req, res, url) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
+    if (url.pathname.startsWith('/api/')) reqlog.attach(req, res, url);
     if (url.pathname.startsWith('/api/')) await api(req, res, url); else serveStatic(req, res, url);
-  } catch (e) { send(res, typeof e.code === 'number' && e.code >= 400 && e.code < 600 ? e.code : 500, Object.assign({ error: typeof e.code === 'number' ? e.message : 'internal error' }, e.needs_confirm ? { needs_confirm: true } : {}), e.headers || {}); }
+  } catch (e) { res.skyNote = typeof e.code === 'number' ? e.message : 'internal error'; send(res, typeof e.code === 'number' && e.code >= 400 && e.code < 600 ? e.code : 500, Object.assign({ error: typeof e.code === 'number' ? e.message : 'internal error' }, e.needs_confirm ? { needs_confirm: true } : {}), e.headers || {}); }
 });
 server.on('upgrade', (req, socket) => {
   let upath; try { upath = new URL(req.url, 'http://x').pathname; } catch { return socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); }   // SecOps F-7: malformed request target must not crash the process

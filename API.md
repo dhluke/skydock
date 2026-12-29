@@ -112,5 +112,8 @@ The Pico sends `X-SkyDock-Device: picow`, `X-SkyDock-Fw`, `X-SkyDock-Key: <8-hex
 |---|---|---|
 | `GET /api/picow/status` | key/session | `{online,state(offline\|connected\|synced\|unpaired),fw,ip,auth_configured,fingerprint,pairing_mode,pending,last_push}`; also in `GET /api/settings` and pushed as WS `{type:"picow"}`. Never contains a key. |
 | `POST /api/picow/provision` | eligibility check inside (valid key, unpaired device, or `X-SkyDock-Pair: 1`) | Single-use claim of a staged command: `{pending,action:"set"\|"clear",verified,key?}`. |
+| `POST /api/picow/log` | key/session/device token, same-origin | Pico W uploads its recent events: first line `#c <counters>`, then `<seq> <ms> <tag>: <text>` lines (≤ 2 KB). Sanitised and scrubbed; returns `{ok,lines}`. |
+| `GET /api/picow/logs?since=<id>&n=<count>` | key/session (not the device token), same-origin | Diagnostics log: `{last_id,cap,counters,counters_at,entries:[{id,t,src,tag,lvl,l}]}` (server requests and Pico events, max 800, RAM only). |
+| `POST /api/picow/logs/clear` | key/session (not the device token), same-origin | Empties the log. |
 | `POST /api/picow/ack` | new key (set) / claim IP (clear) | Device confirms it saved; settles the pending push. |
 | `POST /api/settings/auth` `{action:enable\|rotate\|disable}` | key/session | Response adds `picow:{delivered,acked,reason,status}`; `reason` ∈ `offline`, `needs-reset`, `not-claimed`, `no-ack`, `auth-off`. The server commits the key after the push resolves (≤12 s). |

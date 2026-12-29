@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.3
+* **Diagnostics log (Settings → Diagnostics log):** live view (refresh every 2 s) of Pico W events and SkyDock requests with filters (All, Pico, HID, Writes, Errors), Copy and Clear. Kept in server memory only (last 800 entries), rendered as plain text.
+* **Request logging:** method, id-only path, status, duration and write outcome (`saved=false reason=…`) per API call. Query strings, headers, tokens, request bodies, dump bytes and client addresses are never logged; IPs, hostnames and long token/hex-like runs are scrubbed as defence in depth. Routine polls are rate-limited; writes, dump loads and errors are always logged.
+* **Pico W event upload:** `POST /api/picow/log` (device token or API key) accepts the firmware's RAM-only event ring (HID commands, loads, write-backs, re-presents, USB and link events, counters). `GET /api/picow/logs` and `POST /api/picow/logs/clear` are admin-only and same-origin only.
+* **Firmware fix (Pico W firmware 1.3, a release asset; flash it again to get it):** Trap Team streams speaker audio over the portal's HID OUT endpoint with no command prefix. Older firmware parsed those bytes as commands, so random `R`/`A`/`Q`/`W` bytes reset the portal and could overwrite figure blocks. That caused endless re-present loops and "A toy on the Traptanium Portal has a problem". The firmware now detects audio bursts and drops non-zero-padded commands inside them, and drops `Q`/`W` for blocks ≥ 64 without replying.
+* **Trap masters:** a trap dump that already contains written save areas can be rejected by the game even though its headers are valid. Blank ("fresh", all data blocks zero) trap dumps are initialised by the game itself and work. If one trap crystal errors while fresh ones do not, blank its data blocks (keep blocks 0-1 and the sector trailers).
+* Tests: `test/reqlog.test.js` (log store, scrubbing, rate limit, caps).
 * **TRAPS tab** (same pattern as Creation Crystals): saved trap records per profile, blank-trap templates, no duplicate records on auto-save.
 * The villain trapped in a trap crystal is decoded from the real dump and shown on the trap card, the template and the TRAP portal slot (including evolved variants).
 * Trap write-back guard: torn (header or data CRC), stale (sequence going backwards), lost-backup-area and foreign-tag writes are refused instead of overwriting a saved trap.

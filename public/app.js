@@ -435,13 +435,39 @@ function startPicowLive(cb){
   iv = setInterval(() => { if ($('sheetBg').hidden) return stopPicowLive(); poll(); }, 5000);
   picowLive = { stop(){ if (dead) return; dead = true; clearInterval(iv); try { ws && ws.close(); } catch {} } };
 }
+
+// Diagnostics log viewer (Pico W events + server requests). All text is rendered via text nodes (h() -> createTextNode), never HTML.
+let logsTimer = null;
+function logsView(box){
+  if (logsTimer) { clearInterval(logsTimer); logsTimer = null; }
+  const FILT = { all:['All', () => true], pico:['Pico', e => e.src === 'pico'], hid:['HID', e => e.tag === 'hid'], writes:['Writes', e => e.tag === 'write' || e.tag === 'sync'], errors:['Errors', e => e.lvl === 'err'] };
+  let entries = [], last = 0, filt = 'all', counters = '', busy = false;
+  const list = h('pre', { class:'logbox', tabindex:'0' }), stat = h('p', { class:'hint' }), btns = h('div', { class:'row' });
+  const shown = () => entries.filter(FILT[filt][1]);
+  const line = e => `${(e.t || '').slice(11, 19)} ${e.src === 'pico' ? 'PICO ' : 'SRV  '}${e.lvl === 'err' ? '! ' : '  '}${e.tag === 'req' || e.tag === 'write' ? '' : e.tag + ': '}${e.l}`;
+  const draw = () => {
+    const rows = shown(); list.textContent = rows.length ? rows.map(line).join('\n') : 'No log entries yet.';
+    list.scrollTop = list.scrollHeight; stat.textContent = (counters ? 'Pico: ' + counters + ' · ' : 'No Pico batch received yet · ') + rows.length + ' / ' + entries.length + ' shown';
+    btns.replaceChildren(...Object.entries(FILT).map(([k, [name]]) => h('button', { class:'btn mini', 'aria-pressed':String(k === filt), on:{ click:() => { filt = k; draw(); } } }, name)),
+      h('button', { class:'btn mini', on:{ click:async () => { try { await navigator.clipboard.writeText(shown().map(line).join('\n')); toast('Copied ' + shown().length + ' lines'); } catch { toast('Copy blocked by the browser; select the text instead', true); } } } }, 'Copy'),
+      h('button', { class:'btn mini', on:{ click:async () => { try { await sj('POST', '/api/picow/logs/clear', {}); entries = []; draw(); toast('Logs cleared'); } catch (e) { toast(e.message, true); } } } }, 'Clear'));
+  };
+  const pull = async () => {
+    if ($('sheetBg').hidden || !box.isConnected) { clearInterval(logsTimer); logsTimer = null; return; }
+    if (busy) return; busy = true;
+    try { const r = await sj('GET', '/api/picow/logs?since=' + last + '&n=800'); if (r.last_id < last) { entries = []; last = 0; } if (r.entries.length) { entries = entries.concat(r.entries).slice(-800); } last = r.last_id; counters = r.counters || ''; draw(); }
+    catch (e) { stat.textContent = 'Logs unavailable: ' + e.message; } finally { busy = false; }
+  };
+  fill(box, h('h2', null, 'Diagnostics log'), h('p', { class:'hint' }, 'Live (every 2 s): Pico W events (HID commands, loads, write-backs, re-presents) and SkyDock requests. Kept in server memory only (last 800), secrets/IPs scrubbed.'), btns, list, stat);
+  draw(); pull(); logsTimer = setInterval(pull, 2000);
+}
 async function settings(){
   const mode = h('select', null, h('option', { value:'live', selected:cfg.mode === 'live' }, 'SkyDock (this server)'), h('option', { value:'mock', selected:cfg.mode === 'mock' }, 'Mock portal (this browser only)'));
   const backend = h('div', null, h('div', { class:'field' }, h('label', null, 'Backend'), mode),
     h('div', { class:'row' }, h('button', { class:'btn', on:{ click:async () => { try { const r = await liveApi.health(); toast('Connected: ' + (r.mode || 'ok') + (r.auth_required ? ' · key required' : '')); } catch (e) { toast(e.message, true); } } } }, 'Test connection'),
       h('button', { class:'btn primary', on:{ click:async () => { cfg = { mode:mode.value, baseUrl:'' }; LS.set('portal.cfg2', cfg); closeSheet(); await boot(); } } }, 'Save')));
-  const picowBox = h('div', { class:'dumpbox' }), urlBox = h('div', { class:'dumpbox' }), artBox = h('div', { class:'dumpbox' }), artUpBox = h('div', { class:'dumpbox' });
-  openSheet('Settings', backend, picowBox, urlBox, artBox, artUpBox, dumpImport());
+  const picowBox = h('div', { class:'dumpbox' }), urlBox = h('div', { class:'dumpbox' }), artBox = h('div', { class:'dumpbox' }), artUpBox = h('div', { class:'dumpbox' }), logsBox = h('div', { class:'dumpbox' });
+  openSheet('Settings', backend, picowBox, logsBox, urlBox, artBox, artUpBox, dumpImport());
   stopPicowLive();
   let S; try { S = await sj('GET', '/api/settings'); } catch (e) { fill(picowBox, h('p', { class:'hint' }, 'Server settings unavailable: ' + e.message)); return; }
   let PWF = {}; try { const r = await fetch('/api/picow/files'); if (r.ok) for (const f of (await r.json()).files) PWF[f.id] = f; } catch {}
@@ -541,6 +567,7 @@ async function settings(){
     h('p', { class:'hint arts' }, `Art manifest: ${art.manifest_entries} images for ${art.figures} figures${art.uploaded ? ' (' + art.uploaded + ' uploaded in the UI)' : ''}. Upload character art below (PNG/JPG/WebP, converted on the server), or prepare it at build time in assets/images/ (see ART_ASSETS.md). Dumps are uploaded further down.`),
     h('p', { class:'hint' }, `Upload checks: extension allowlist, magic/size validation (≤ ${L.dump_bytes / 1024} KB per dump, ≤ ${L.zip_bytes / 1048576} MB per zip), server-side renaming, path traversal / zip-slip rejected.`));
   fill(artUpBox, artUpload(S.art, a => { S.art.manifest_entries = a.manifest_entries; S.art.uploaded = a.uploaded; const p = artBox.querySelector('.arts'); if (p) p.textContent = `Art manifest: ${a.manifest_entries} images for ${S.art.figures} figures${a.uploaded ? ' (' + a.uploaded + ' uploaded in the UI)' : ''}.`; }));
+  logsView(logsBox);
   drawPicow(); drawUrl(); startPicowLive(st => { S.picow = st; picowOnline = !!st.online; setBadge(); drawPill(); if (!picowBox.contains(document.activeElement)) drawPicow(); });   // don't rebuild while the user is selecting/focused in the box (one-time key inputs)
 }
 

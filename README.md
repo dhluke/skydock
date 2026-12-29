@@ -184,6 +184,7 @@ The same Settings page shows **Art & dump status**, **Upload Character Art** (si
 * **Dump import:** `.bin .dump .sky .nfc .zip`, 16 KB per dump, size/magic/path checks, bounded zip extraction, server-generated file names.
 * **Profiles, favorites, auto-save:** multiple profiles with save slots, favorites and presets, written atomically.
 * **Opt-in API auth (default OFF):** Settings → Pico W setup & pairing → step 3: Enable + Generate Key, Rotate, Disable, with sync status. The key is pushed to the Pico W before the server locks.
+* **Diagnostics log:** Settings → Diagnostics log shows Pico W events (HID commands, loads, write-backs, re-presents) next to SkyDock requests, live, with All / Pico / HID / Writes / Errors filters plus Copy and Clear. RAM only (last 800 entries); no tokens, bodies, dump bytes or addresses are stored.
 * **Configurable port:** `PORT` (default 8787, integer 1-65535, invalid values abort startup) and `SKYDOCK_DIRECT_URL`.
 * **Pico W firmware workflow:** flash once, pair from the UI. Plain HTTP only (see [`SECURITY.md`](SECURITY.md) for the trade-off).
 
@@ -212,6 +213,7 @@ The firmware (`skydock-picow.uf2`) is **not stored in this repository** (no bina
 (The links work once the first release is published.) Prefer pinned URLs for reproducible setups.
 
 * **`flash_nuke.uf2`** is Raspberry Pi's official flash-erase image. Get it from the [Raspberry Pi "Resetting flash memory" documentation](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html#resetting-flash-memory); it is not hosted in this repository.
+* **Use firmware 1.3 or newer for Trap Team.** Earlier builds treated the portal speaker audio stream as commands, which caused re-present loops and "A toy on the Traptanium Portal has a problem". See [`CHANGELOG.md`](CHANGELOG.md).
 * **Building the firmware yourself:** use the Pico SDK with the Pico W board selected, e.g. `cmake -DPICO_BOARD=pico_w ..` (a plain `pico` build has no Wi-Fi and will not work). Wi-Fi settings and the API key are never compiled in.
 * **Verify before flashing:**
 ```bash
@@ -230,8 +232,9 @@ SkyDock is a plain Node.js script: `node server.js` works the same on macOS, Lin
 
 ## 🧪 Tests
 ```bash
-for f in server.js art.js auth.js picow.js dumps.js profiles.js presets.js ws.js public/app.js; do node --check $f; done
+for f in server.js reqlog.js art.js auth.js picow.js dumps.js profiles.js presets.js ws.js public/app.js; do node --check $f; done
 for t in auth session picow profiles presets crystals port art art-batch; do node test/$t.test.js; done
+node --test test/reqlog.test.js
 python3 -I test/test_configure_picow.py
 ```
 Tests spawn scratch servers and never touch your `data/`, `dumps/` or `profiles/`.
